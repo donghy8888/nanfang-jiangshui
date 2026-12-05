@@ -1,0 +1,1260 @@
+(function () {
+  if (!window.L || !window.RainModel || !window.SOUTH_CITIES) {
+    document.body.innerHTML = "<p style='padding:24px;font-family:sans-serif'>页面脚本没有载入完整。请在本目录启动本地静态服务器后再打开。</p>";
+    return;
+  }
+
+  const M = RainModel;
+  const SPEC = {};
+  M.CONTROLS.forEach(function (group) {
+    group.items.forEach(function (item) { SPEC[item.key] = item; });
+  });
+  const CITY_BY_ID = {};
+  SOUTH_CITIES.forEach(function (city) { CITY_BY_ID[city.id] = city; });
+
+  const LAYERS = [
+    ["rain", "降水"], ["iso", "等值线"], ["systems", "系统"], ["wind", "风矢"],
+    ["jet", "急流"], ["flux", "水汽"], ["topo", "地形区"], ["rivers", "河流"],
+    ["qinhuai", "秦淮线"], ["cities", "城市"]
+  ];
+  const BASEMAPS = [
+    {
+      id: "terrain",
+      label: "地形",
+      url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Physical_Map/MapServer/tile/{z}/{y}/{x}",
+      attribution: "Tiles © Esri — Sources: Esri, USGS, NOAA",
+      klass: "base-terrain"
+    },
+    {
+      id: "imagery",
+      label: "影像",
+      url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      attribution: "Tiles © Esri — Sources: Esri, Maxar, Earthstar Geographics, and the GIS User Community",
+      klass: "base-imagery"
+    },
+    {
+      id: "dark",
+      label: "暗色",
+      url: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+      attribution: "Tiles © Esri — Sources: Esri, HERE, Garmin, FAO, NOAA, USGS",
+      klass: "base-dark"
+    }
+  ];
+  const RIVER_LABELS = { "长江": 1, "珠江": 1, "西江": 1, "金沙江": 1, "洞庭湖": 1, "鄱阳湖": 1, "太湖": 1, "滇池": 1 };
+  const ISO_CASES = {
+    1: [[3, 0]], 2: [[0, 1]], 3: [[3, 1]], 4: [[1, 2]],
+    5: [[3, 0], [1, 2]], 6: [[0, 2]], 7: [[3, 2]], 8: [[2, 3]],
+    9: [[0, 2]], 10: [[0, 1], [2, 3]], 11: [[1, 2]], 12: [[1, 3]],
+    13: [[0, 1]], 14: [[0, 3]]
+  };
+
+  const state = {
+    params: M.normalize(M.DEFAULT_PARAMS),
+    duration: 72,
+    speed: 1,
+    t: 0,
+    playing: false,
+    phase: "idle",
+    started: false,
+    presetId: "meiyu",
+    basemap: "terrain",
+    layers: {
+      rain: true, iso: true, systems: true, wind: true, jet: true,
+      flux: false, topo: false, rivers: true, qinhuai: true, cities: true
+    },
+    focus: { type: "city", id: "wuhan" },
+    region: "全部",
+    interacting: false,
+    scrubbing: false,
+    dirty: true,
+    chartDirty: true,
+    series: [],
+    mapMoving: false,
+    gridMax: null,
+    story: null
+  };
+
+  const ui = {
+    controls: document.getElementById("controls"),
+    inspector: document.getElementById("inspector"),
+    phase: document.getElementById("phasePill"),
+    clock: document.getElementById("clock"),
+    lead: document.getElementById("lead"),
+    start: document.getElementById("startBtn"),
+    pause: document.getElementById("pauseBtn"),
+    play: document.getElementById("playBtn"),
+    timeRange: document.getElementById("timeRange"),
+    storyTitle: document.getElementById("storyTitle"),
+    storyDetail: document.getElementById("storyDetail"),
+    facts: document.getElementById("facts"),
+    scrubNow: document.getElementById("scrubNow"),
+    scrubEnd: document.getElementById("scrubEnd"),
+    maxBadge: document.getElementById("maxBadge"),
+    mapEl: document.getElementById("map"),
+    toast: document.getElementById("toast")
+  };
+
+  function clamp(x, a, b) { return Math.max(a, Math.min(b, x)); }
+  function fmt(v, step) {
+    if (step >= 1) return String(Math.round(v));
+    return (Math.round(v * 2) / 2).toFixed(1);
+  }
+  function showToast(text) {
+    ui.toast.textContent = text;
+    ui.toast.classList.add("on");
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(function () { ui.toast.classList.remove("on"); }, 3200);
+  }
+
+  function focusPoint() {
+    if (state.focus.type === "city") {
+      const city = CITY_BY_ID[state.focus.id] || SOUTH_CITIES[0];
+      return city;
+    }
+    return state.focus;
+  }
+
+  function buildControls() {
+    const presets = document.createElement("div");
+    presets.className = "group";
+    presets.innerHTML = "<h2>形势预设</h2><p class='hint'>点选一个典型配置，再细调下面的数值。预设会回到起始时刻。</p>";
+    const row = document.createElement("div");
+    row.className = "presets";
+    row.id = "presets";
+    Object.keys(M.PRESETS).forEach(function (id) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = M.PRESETS[id].label;
+      btn.dataset.id = id;
+      btn.addEventListener("click", function () { applyPreset(id); });
+      row.appendChild(btn);
+    });
+    const blurb = document.createElement("p");
+    blurb.id = "presetBlurb";
+    presets.appendChild(row);
+    presets.appendChild(blurb);
+    ui.controls.appendChild(presets);
+
+    M.CONTROLS.forEach(function (group) {
+      const box = document.createElement("section");
+      box.className = "group";
+      box.innerHTML = "<h2>" + group.title + "</h2><p class='hint'>" + group.hint + "</p>";
+      group.items.forEach(function (item) { box.appendChild(controlRow(item)); });
+      if (group.id === "clock") {
+        box.appendChild(controlRow({ key: "duration", label: "模拟时长", min: 24, max: 120, step: 6, unit: "小时", special: "duration" }));
+      }
+      ui.controls.appendChild(box);
+    });
+
+    const note = document.createElement("p");
+    note.className = "fine";
+    note.textContent = "这是教学用的理想化模型，用来看系统怎么摆、雨带怎么走。它不是数值预报，也不包含台风降水。小时雨强的“暴雨”等称呼只是便于对照，不是业务上的 24 小时标准。";
+    ui.controls.appendChild(note);
+  }
+
+  function controlRow(item) {
+    const wrap = document.createElement("div");
+    wrap.className = "ctrl";
+    const value = item.special === "duration" ? state.duration : state.params[item.key];
+    const pct = ((value - item.min) / (item.max - item.min)) * 100;
+    wrap.innerHTML =
+      "<div class='ctrl-top'><label>" + item.label + "<span class='unit'>" + (item.unit || "") + "</span></label>" +
+      "<input type='number' inputmode='decimal' data-k='" + item.key + "' data-role='num' min='" + item.min + "' max='" + item.max + "' step='" + item.step + "' value='" + fmt(value, item.step) + "'></div>" +
+      "<input type='range' data-k='" + item.key + "' data-role='slider' min='" + item.min + "' max='" + item.max + "' step='" + item.step + "' value='" + value + "' style='--p:" + pct + "%'>";
+    const slider = wrap.querySelector("[data-role='slider']");
+    const num = wrap.querySelector("[data-role='num']");
+    function commit(raw) {
+      const v = clamp(Number(raw), item.min, item.max);
+      if (!Number.isFinite(v)) return;
+      if (item.special === "duration") {
+        state.duration = v;
+        if (state.t > v) state.t = v;
+      } else {
+        state.params[item.key] = v;
+        state.presetId = null;
+      }
+      paintControl(item.key, v);
+      state.dirty = true;
+      state.chartDirty = true;
+      markCustom();
+    }
+    slider.addEventListener("pointerdown", function () { state.interacting = true; });
+    slider.addEventListener("pointerup", function () { state.interacting = false; state.chartDirty = true; });
+    slider.addEventListener("pointercancel", function () { state.interacting = false; });
+    slider.addEventListener("input", function () {
+      const pct = ((Number(slider.value) - item.min) / (item.max - item.min)) * 100;
+      slider.style.setProperty("--p", pct + "%");
+      commit(slider.value);
+    });
+    num.addEventListener("change", function () { commit(num.value); });
+    return wrap;
+  }
+
+  function paintControl(key, value) {
+    document.querySelectorAll("[data-k='" + key + "']").forEach(function (el) {
+      if (document.activeElement === el) return;
+      const spec = key === "duration"
+        ? { min: 24, max: 120, step: 6 }
+        : SPEC[key];
+      if (!spec) return;
+      if (el.dataset.role === "slider") {
+        el.value = value;
+        el.style.setProperty("--p", ((value - spec.min) / (spec.max - spec.min) * 100) + "%");
+      } else {
+        el.value = fmt(value, spec.step);
+      }
+    });
+  }
+
+  function syncAllControls() {
+    Object.keys(SPEC).forEach(function (key) { paintControl(key, state.params[key]); });
+    paintControl("duration", state.duration);
+    document.querySelectorAll("#presets button").forEach(function (btn) {
+      btn.classList.toggle("on", btn.dataset.id === state.presetId);
+    });
+    const blurb = document.getElementById("presetBlurb");
+    if (state.presetId && M.PRESETS[state.presetId]) blurb.textContent = M.PRESETS[state.presetId].blurb;
+    else blurb.textContent = "当前是自定义配置。数值会立刻反映到初始场；已经在播放时也会马上改变演变。";
+    const season = document.getElementById("seasonNote");
+    if (season) season.textContent = "季节背景：" + M.seasonName(state.params.month) + "。月份只轻微改变水汽背景，具体雨带仍由上面的系统决定。";
+  }
+
+  function markCustom() { syncAllControls(); }
+
+  function applyPreset(id) {
+    const preset = M.PRESETS[id];
+    state.params = M.normalize(M.physicsOf(preset));
+    state.duration = preset.duration || 72;
+    state.presetId = id;
+    state.t = 0;
+    state.playing = false;
+    state.phase = "idle";
+    state.started = false;
+    state.dirty = true;
+    state.chartDirty = true;
+    syncAllControls();
+    updateChrome();
+  }
+
+  function buildLayers() {
+    const host = document.getElementById("layers");
+    LAYERS.forEach(function (pair) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "chip" + (state.layers[pair[0]] ? " on" : "");
+      btn.textContent = pair[1];
+      btn.dataset.layer = pair[0];
+      btn.addEventListener("click", function () {
+        state.layers[pair[0]] = !state.layers[pair[0]];
+        btn.classList.toggle("on", state.layers[pair[0]]);
+        ui.mapEl.classList.toggle("hide-cities", !state.layers.cities);
+        applyVectorVisibility();
+        state.dirty = true;
+      });
+      host.appendChild(btn);
+    });
+    const bases = document.getElementById("basemap");
+    BASEMAPS.forEach(function (base) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = base.label;
+      btn.className = base.id === state.basemap ? "on" : "";
+      btn.addEventListener("click", function () { setBasemap(base.id); });
+      bases.appendChild(btn);
+    });
+    const speeds = document.getElementById("speeds");
+    [0.5, 1, 2, 4, 8].forEach(function (s) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = s + "×";
+      btn.className = s === state.speed ? "on" : "";
+      btn.addEventListener("click", function () {
+        state.speed = s;
+        speeds.querySelectorAll("button").forEach(function (b) { b.classList.toggle("on", b.textContent === s + "×"); });
+      });
+      speeds.appendChild(btn);
+    });
+  }
+
+  function buildInspector() {
+    ui.inspector.innerHTML =
+      "<div class='side-head'><h2 id='placeName'>武汉</h2><span class='kicker' id='placeMeta'>湖北 · 江南</span></div>" +
+      "<div class='readout'><div><strong id='placeMm'>0.0</strong><em>毫米/小时</em></div><span class='badge' id='placeCat'>无降水</span></div>" +
+      "<p class='windline' id='placeWind'>示意风 —</p>" +
+      "<p class='fine' id='placeWhy'></p>" +
+      "<div class='search'><input id='citySearch' type='search' placeholder='搜索城市，例如 桂林、雅安、汕头' autocomplete='off'><div class='suggest' id='suggest' hidden></div></div>" +
+      "<div class='region' id='regions'></div>" +
+      "<div class='parts' id='parts'></div>" +
+      "<canvas id='chart' width='320' height='148'></canvas>" +
+      "<p class='fine'>曲线是当前参数下、从起始时刻到模拟结束的小时雨强。竖线是正在看的时刻。</p>" +
+      "<h2 style='font-size:14px;margin:12px 0 0'>雨强靠前的城市</h2>" +
+      "<ul class='rank' id='rank'></ul>" +
+      "<p class='fine'>点击地图空白处可探测任意地点。底图需要联网；若瓦片失败，会改用省界和河流的矢量底图。河流与省界已随页面保存，省界来自 DataV GeoAtlas 并做了简化，河流来自 Natural Earth。</p>";
+    ["全部", "江淮", "江南", "华南", "西南"].forEach(function (name) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = name;
+      btn.className = name === "全部" ? "on" : "";
+      btn.addEventListener("click", function () {
+        state.region = name;
+        document.querySelectorAll("#regions button").forEach(function (b) { b.classList.toggle("on", b.textContent === name); });
+        state.dirty = true;
+      });
+      document.getElementById("regions").appendChild(btn);
+    });
+    const search = document.getElementById("citySearch");
+    const suggest = document.getElementById("suggest");
+    search.addEventListener("input", function () {
+      const q = search.value.trim();
+      suggest.innerHTML = "";
+      if (!q) { suggest.hidden = true; return; }
+      const hits = SOUTH_CITIES.filter(function (c) { return c.name.indexOf(q) >= 0 || c.prov.indexOf(q) >= 0; }).slice(0, 8);
+      if (!hits.length) { suggest.hidden = true; return; }
+      hits.forEach(function (c) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = c.name + " · " + c.prov;
+        btn.addEventListener("click", function () {
+          selectCity(c.id, true);
+          search.value = "";
+          suggest.hidden = true;
+        });
+        suggest.appendChild(btn);
+      });
+      suggest.hidden = false;
+    });
+    document.addEventListener("click", function (e) {
+      if (!suggest.contains(e.target) && e.target !== search) suggest.hidden = true;
+    });
+  }
+
+  function drawLegend() {
+    const canvas = document.getElementById("legendBar");
+    const ctx = canvas.getContext("2d");
+    const h = canvas.height;
+    const img = ctx.createImageData(canvas.width, h);
+    for (let y = 0; y < h; y++) {
+      const v = (1 - y / (h - 1)) * 80;
+      const c = M.color(v);
+      for (let x = 0; x < canvas.width; x++) {
+        const p = (y * canvas.width + x) * 4;
+        img.data[p] = c[0]; img.data[p + 1] = c[1]; img.data[p + 2] = c[2]; img.data[p + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    const ticks = document.getElementById("legendTicks");
+    [0.5, 2, 5, 10, 20, 40, 60, 80].forEach(function (v) {
+      const i = document.createElement("i");
+      i.textContent = String(v);
+      i.style.bottom = (v / 80 * 100) + "%";
+      ticks.appendChild(i);
+    });
+  }
+
+  const map = L.map("map", {
+    zoomControl: false,
+    minZoom: 4,
+    maxZoom: 11,
+    maxBounds: [[12, 86], [40, 140]],
+    maxBoundsViscosity: 0.65,
+    zoomSnap: 0.25,
+    wheelPxPerZoomLevel: 90,
+    attributionControl: true
+  });
+  L.control.zoom({ position: "bottomright" }).addTo(map);
+  L.control.scale({ imperial: false, position: "bottomleft", maxWidth: 140 }).addTo(map);
+  map.createPane("geo");
+  map.getPane("geo").style.zIndex = 350;
+  map.getPane("geo").style.pointerEvents = "none";
+
+  let tileLayer = null;
+  let tileErrors = 0;
+  let triedFallback = false;
+
+  function setBasemap(id) {
+    const base = BASEMAPS.filter(function (b) { return b.id === id; })[0] || BASEMAPS[0];
+    state.basemap = base.id;
+    ui.mapEl.classList.remove("base-terrain", "base-imagery", "base-dark");
+    ui.mapEl.classList.add(base.klass);
+    document.querySelectorAll("#basemap button").forEach(function (btn) {
+      btn.classList.toggle("on", btn.textContent === base.label);
+    });
+    if (tileLayer) map.removeLayer(tileLayer);
+    tileErrors = 0;
+    tileLayer = L.tileLayer(base.url, {
+      attribution: base.attribution + " · 降水为理想化模拟",
+      maxZoom: 11,
+      minZoom: 4
+    });
+    tileLayer.on("tileerror", onTileError);
+    tileLayer.on("load", function () {
+      if (tileErrors < 6) ui.mapEl.classList.remove("tiles-failed");
+      restyleVectors();
+    });
+    tileLayer.addTo(map);
+    restyleVectors();
+    state.dirty = true;
+  }
+
+  function onTileError() {
+    tileErrors += 1;
+    if (tileErrors < 8) return;
+    if (!triedFallback) {
+      triedFallback = true;
+      const order = ["terrain", "imagery", "dark"];
+      const idx = order.indexOf(state.basemap);
+      const next = order[(idx + 1) % order.length];
+      showToast("当前底图加载不顺，正在切换备用底图。");
+      setBasemap(next);
+      return;
+    }
+    ui.mapEl.classList.add("tiles-failed");
+    restyleVectors();
+    showToast("在线底图不可用，已改用省界与河流矢量地图。降水和天气系统仍然可以看。");
+  }
+
+  let provinces, rivers, lakes;
+  function addVectors() {
+    if (!window.SOUTH_GEO) return;
+    provinces = L.geoJSON(SOUTH_GEO.provinces, { pane: "geo", interactive: false, style: provinceStyle }).addTo(map);
+    lakes = L.geoJSON(SOUTH_GEO.lakes, { pane: "geo", interactive: false, style: lakeStyle }).addTo(map);
+    rivers = L.geoJSON(SOUTH_GEO.rivers, { pane: "geo", interactive: false, style: riverStyle }).addTo(map);
+    (SOUTH_GEO.labels || []).forEach(function (label) {
+      if (!RIVER_LABELS[label.name]) return;
+      const marker = L.marker([label.lat, label.lon], {
+        interactive: false,
+        keyboard: false,
+        icon: L.divIcon({
+          className: "plain-icon",
+          html: "<span class='river-label'>" + label.name + "</span>",
+          iconSize: [0, 0]
+        })
+      });
+      marker._riverLabel = true;
+      marker.addTo(map);
+    });
+  }
+  function provinceStyle() {
+    const failed = ui.mapEl.classList.contains("tiles-failed");
+    const dark = state.basemap === "dark";
+    return {
+      weight: failed ? 1.15 : 0.8,
+      color: failed ? "#8a7044" : (dark ? "rgba(232,220,196,.45)" : "rgba(70,54,30,.5)"),
+      fillColor: failed ? "#efe6d2" : "#c6a15a",
+      fillOpacity: failed ? 0.94 : 0
+    };
+  }
+  function riverStyle(feat) {
+    const major = feat.properties.major;
+    const dark = state.basemap === "dark" || ui.mapEl.classList.contains("tiles-failed");
+    return { weight: major ? 1.7 : 1, color: dark ? "#9fd4ee" : "#1d6494", opacity: major ? 0.9 : 0.7 };
+  }
+  function lakeStyle() {
+    const dark = state.basemap === "dark";
+    return { weight: 0.6, color: dark ? "#9fd4ee" : "#2d6f9a", fillColor: dark ? "#1d4e6e" : "#8ec4e0", fillOpacity: 0.55 };
+  }
+  function restyleVectors() {
+    if (provinces) provinces.setStyle(provinceStyle);
+    if (rivers) rivers.setStyle(riverStyle);
+    if (lakes) lakes.setStyle(lakeStyle);
+  }
+  function applyVectorVisibility() {
+    if (!rivers) return;
+    if (state.layers.rivers) {
+      if (!map.hasLayer(rivers)) map.addLayer(rivers);
+      if (lakes && !map.hasLayer(lakes)) map.addLayer(lakes);
+    } else {
+      if (map.hasLayer(rivers)) map.removeLayer(rivers);
+      if (lakes && map.hasLayer(lakes)) map.removeLayer(lakes);
+    }
+    map.eachLayer(function (layer) {
+      if (layer._riverLabel) {
+        if (state.layers.rivers) { if (!map.hasLayer(layer)) layer.addTo(map); }
+        else if (map.hasLayer(layer)) map.removeLayer(layer);
+      }
+    });
+  }
+
+  const markers = {};
+  function addCities() {
+    SOUTH_CITIES.forEach(function (city) {
+      const marker = L.marker([city.lat, city.lon], {
+        icon: L.divIcon({
+          className: "plain-icon",
+          html: "<div class='city a-" + (city.anchor || "right") + " t" + city.tier + "'><i></i><b>" + city.name + "</b></div>",
+          iconSize: [0, 0],
+          iconAnchor: [0, 0]
+        }),
+        zIndexOffset: city.tier === 1 ? 200 : 0,
+        keyboard: false
+      });
+      marker.on("click", function (e) {
+        L.DomEvent.stopPropagation(e);
+        selectCity(city.id, false);
+      });
+      marker.addTo(map);
+      markers[city.id] = marker;
+    });
+  }
+
+  const probeMarker = L.marker([30.6, 114.3], {
+    interactive: false,
+    keyboard: false,
+    icon: L.divIcon({ className: "plain-icon", html: "<div class='probe'></div>", iconSize: [14, 14], iconAnchor: [7, 7] })
+  });
+
+  function selectCity(id, fly) {
+    state.focus = { type: "city", id: id };
+    state.chartDirty = true;
+    state.dirty = true;
+    const city = CITY_BY_ID[id];
+    if (fly && city) map.flyTo([city.lat, city.lon], Math.max(map.getZoom(), 6.5), { duration: 0.7 });
+    if (window.innerWidth < 880) {
+      document.getElementById("side").classList.add("open");
+      document.getElementById("dock").classList.remove("open");
+    }
+  }
+
+  map.on("click", function (e) {
+    state.focus = { type: "point", lon: e.latlng.lng, lat: e.latlng.lat, name: "地图选点", prov: "任意地点", region: "" };
+    state.chartDirty = true;
+    state.dirty = true;
+  });
+  map.on("zoomend", syncZoomClass);
+  function syncZoomClass() {
+    const z = map.getZoom();
+    ui.mapEl.classList.toggle("zoom-mid", z >= 5.6);
+    ui.mapEl.classList.toggle("zoom-close", z >= 7.1);
+  }
+
+  const rainLayer = L.Layer.extend({
+    onAdd: function (m) {
+      this._map = m;
+      this._canvas = L.DomUtil.create("canvas", "rain-layer");
+      this._canvas.style.pointerEvents = "none";
+      m.getPanes().overlayPane.appendChild(this._canvas);
+      m.on("moveend zoomend resize", this._reset, this);
+      this._reset();
+    },
+    onRemove: function (m) {
+      m.getPanes().overlayPane.removeChild(this._canvas);
+      m.off("moveend zoomend resize", this._reset, this);
+    },
+    _reset: function () {
+      const size = this._map.getSize();
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      this._dpr = dpr;
+      this._canvas.width = Math.max(1, Math.round(size.x * dpr));
+      this._canvas.height = Math.max(1, Math.round(size.y * dpr));
+      this._canvas.style.width = size.x + "px";
+      this._canvas.style.height = size.y + "px";
+      L.DomUtil.setPosition(this._canvas, this._map.containerPointToLayerPoint([0, 0]));
+      state.dirty = true;
+    },
+    paint: function (draw) {
+      if (!this._canvas || state.mapMoving) return;
+      L.DomUtil.setPosition(this._canvas, this._map.containerPointToLayerPoint([0, 0]));
+      draw(this._canvas, this._dpr || 1);
+    }
+  });
+  const rain = new rainLayer();
+  rain.addTo(map);
+
+  map.on("dragstart", function () { state.mapMoving = true; });
+  map.on("moveend", function () { state.mapMoving = false; state.dirty = true; });
+
+  function bilerp(grid, cols, rows, gx, gy) {
+    if (cols < 2 || rows < 2) return 0;
+    const x0 = clamp(Math.floor(gx), 0, cols - 2);
+    const y0 = clamp(Math.floor(gy), 0, rows - 2);
+    const tx = clamp(gx - x0, 0, 1);
+    const ty = clamp(gy - y0, 0, 1);
+    const i = y0 * cols + x0;
+    return grid[i] * (1 - tx) * (1 - ty) + grid[i + 1] * tx * (1 - ty) + grid[i + cols] * (1 - tx) * ty + grid[i + cols + 1] * tx * ty;
+  }
+
+  function blurGrid(src, cols, rows) {
+    const dst = new Float32Array(src.length);
+    for (let j = 0; j < rows; j++) {
+      for (let i = 0; i < cols; i++) {
+        let acc = 0, w = 0;
+        for (let dj = -1; dj <= 1; dj++) {
+          const jj = j + dj;
+          if (jj < 0 || jj >= rows) continue;
+          for (let di = -1; di <= 1; di++) {
+            const ii = i + di;
+            if (ii < 0 || ii >= cols) continue;
+            const k = (di === 0 && dj === 0) ? 4 : ((di === 0 || dj === 0) ? 2 : 1);
+            acc += src[jj * cols + ii] * k;
+            w += k;
+          }
+        }
+        dst[j * cols + i] = acc / w;
+      }
+    }
+    return dst;
+  }
+
+  function drawMap(p, field) {
+    rain.paint(function (canvas, dpr) {
+      const ctx = canvas.getContext("2d");
+      const size = map.getSize();
+      const bounds = map.getBounds();
+      const west = bounds.getWest(), east = bounds.getEast();
+      const south = bounds.getSouth(), north = bounds.getNorth();
+      const coarse = state.interacting;
+      const cols = clamp(Math.round((east - west) / (coarse ? 0.55 : 0.36)), coarse ? 28 : 40, coarse ? 48 : 68);
+      const rows = clamp(Math.round((north - south) / (coarse ? 0.55 : 0.36)), coarse ? 22 : 32, coarse ? 36 : 52);
+      const out = M.gridOut();
+      const grid = new Float32Array(cols * rows);
+      const flux = state.layers.flux ? new Float32Array(cols * rows) : null;
+      let max = -1, maxLon = west, maxLat = south;
+      for (let j = 0; j < rows; j++) {
+        const lat = north - (north - south) * (j / (rows - 1));
+        for (let i = 0; i < cols; i++) {
+          const lon = west + (east - west) * (i / (cols - 1));
+          const r = M.rain(lon, lat, p, field, { wind: false, out: out });
+          grid[j * cols + i] = r.total;
+          if (flux) flux[j * cols + i] = r.flux;
+          if (r.total > max) { max = r.total; maxLon = lon; maxLat = lat; }
+        }
+      }
+      const smooth = blurGrid(grid, cols, rows);
+      state.gridMax = { mm: Math.max(0, max), lon: maxLon, lat: maxLat };
+      const stride = coarse ? 3 : 2;
+      const ow = Math.max(2, Math.ceil(size.x / stride));
+      const oh = Math.max(2, Math.ceil(size.y / stride));
+      if (!drawMap.scratch) drawMap.scratch = document.createElement("canvas");
+      const off = drawMap.scratch;
+      off.width = ow;
+      off.height = oh;
+      const octx = off.getContext("2d");
+      const img = octx.createImageData(ow, oh);
+      const data = img.data;
+      for (let y = 0; y < oh; y++) {
+        const cssY = Math.min(size.y - 1, (y + 0.5) * stride);
+        const lat = map.containerPointToLatLng(L.point(size.x * 0.5, cssY)).lat;
+        const gy = (north - lat) / (north - south) * (rows - 1);
+        for (let x = 0; x < ow; x++) {
+          const lon = west + (east - west) * (x / (ow - 1));
+          const gx = (lon - west) / (east - west) * (cols - 1);
+          let R = 0, G = 0, B = 0, A = 0;
+          if (flux) {
+            const f = bilerp(flux, cols, rows, gx, gy);
+            A = Math.min(100, f * 78);
+            R = 64; G = 138; B = 186;
+          }
+          if (state.layers.rain) {
+            const v = bilerp(smooth, cols, rows, gx, gy);
+            const c = M.color(v);
+            const aa = c[3] / 255;
+            const ba = A / 255;
+            const oa = aa + ba * (1 - aa);
+            if (oa > 0) {
+              R = (c[0] * aa + R * ba * (1 - aa)) / oa;
+              G = (c[1] * aa + G * ba * (1 - aa)) / oa;
+              B = (c[2] * aa + B * ba * (1 - aa)) / oa;
+              A = oa * 255;
+            }
+          }
+          const q = (y * ow + x) * 4;
+          data[q] = R; data[q + 1] = G; data[q + 2] = B; data[q + 3] = A;
+        }
+      }
+      octx.putImageData(img, 0, 0);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(off, 0, 0, size.x, size.y);
+      if (state.layers.iso) drawIsolines(ctx, smooth, cols, rows, west, south, east, north);
+      drawSystems(ctx, p, field, west, south, east, north);
+    });
+  }
+
+  function toScreen(lon, lat) {
+    const pt = map.latLngToContainerPoint([lat, lon]);
+    return [pt.x, pt.y];
+  }
+  function pathOf(ctx, points) {
+    if (!points || points.length < 2) return false;
+    ctx.beginPath();
+    for (let i = 0; i < points.length; i++) {
+      const s = toScreen(points[i][0], points[i][1]);
+      if (i === 0) ctx.moveTo(s[0], s[1]);
+      else ctx.lineTo(s[0], s[1]);
+    }
+    return true;
+  }
+  function haloStroke(ctx, points, color, width, dash) {
+    if (!pathOf(ctx, points)) return;
+    ctx.setLineDash(dash || []);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = state.basemap === "dark" ? "rgba(8,10,12,.75)" : "rgba(255,255,255,.88)";
+    ctx.lineWidth = width + 2.4;
+    ctx.stroke();
+    pathOf(ctx, points);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  function ink() { return state.basemap === "dark" ? "#f4efe6" : "#1c1914"; }
+  function labelAt(ctx, lon, lat, text) {
+    const s = toScreen(lon, lat);
+    if (s[0] < -40 || s[1] < -20 || s[0] > map.getSize().x + 40 || s[1] > map.getSize().y + 20) return;
+    ctx.font = "600 12px PingFang SC, WenQuanYi Micro Hei, Microsoft YaHei, sans-serif";
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = state.basemap === "dark" ? "rgba(8,10,12,.8)" : "rgba(255,255,255,.92)";
+    ctx.strokeText(text, s[0] + 6, s[1] - 6);
+    ctx.fillStyle = ink();
+    ctx.fillText(text, s[0] + 6, s[1] - 6);
+  }
+
+  function drawSystems(ctx, p, field, west, south, east, north) {
+    const geo = M.geometry(p, field);
+    const dark = state.basemap === "dark";
+    if (state.layers.topo) {
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = dark ? "rgba(232,220,196,.7)" : "rgba(90,70,40,.75)";
+      ctx.lineWidth = 1;
+      geo.topo.forEach(function (z) {
+        ctx.beginPath();
+        for (let i = 0; i <= 36; i++) {
+          const th = (i / 36) * Math.PI * 2;
+          const s = toScreen(z.lon + Math.cos(th) * z.rx, z.lat + Math.sin(th) * z.ry);
+          if (i === 0) ctx.moveTo(s[0], s[1]);
+          else ctx.lineTo(s[0], s[1]);
+        }
+        ctx.stroke();
+        labelAt(ctx, z.lon, z.lat, z.name);
+      });
+      ctx.restore();
+    }
+    if (state.layers.qinhuai) {
+      haloStroke(ctx, geo.qinhuai, dark ? "rgba(220,220,220,.8)" : "rgba(70,70,70,.75)", 1.1, [2, 4]);
+      labelAt(ctx, 113.2, 32.7, "秦岭—淮河线");
+    }
+    if (state.layers.systems) {
+      if (geo.sth592.length) haloStroke(ctx, geo.sth592, "#922b21", 1.2);
+      if (geo.sth588.length) haloStroke(ctx, geo.sth588, "#c0392b", 2.1);
+      if (geo.sthLabel) labelAt(ctx, geo.sthLabel[0], geo.sthLabel[1], "588");
+      haloStroke(ctx, geo.trough, "#7a4a22", 1.8, [7, 5]);
+      if (geo.trough.length) labelAt(ctx, geo.trough[0][0], geo.trough[0][1], "南支槽");
+      haloStroke(ctx, geo.shear, "#a56b32", 1.6, [3, 3]);
+      if (geo.shear.length) labelAt(ctx, geo.shear[Math.floor(geo.shear.length / 2)][0], geo.shear[Math.floor(geo.shear.length / 2)][1], "切变线");
+      haloStroke(ctx, geo.cold, "#2f6fdb", 2);
+      drawFrontSymbols(ctx, geo.cold, "cold");
+      if (geo.cold.length) labelAt(ctx, geo.cold[Math.floor(geo.cold.length * 0.72)][0], geo.cold[Math.floor(geo.cold.length * 0.72)][1], "冷锋");
+      haloStroke(ctx, geo.meiyu, "#7a4ea3", 2.2);
+      drawFrontSymbols(ctx, geo.meiyu, "stationary");
+      if (geo.meiyu.length) labelAt(ctx, geo.meiyu[Math.floor(geo.meiyu.length * 0.62)][0], geo.meiyu[Math.floor(geo.meiyu.length * 0.62)][1], "梅雨锋");
+      geo.vortices.forEach(function (v) {
+        const s = toScreen(v.lon, v.lat);
+        ctx.beginPath();
+        ctx.strokeStyle = "#c0392b";
+        ctx.lineWidth = 1.6;
+        ctx.arc(s[0], s[1], 11, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(s[0], s[1], 7, 0.4, 2.4);
+        ctx.stroke();
+        labelAt(ctx, v.lon, v.lat, "低涡");
+      });
+    }
+    if (state.layers.jet && p.llj > 8 && geo.jet.length > 2) {
+      haloStroke(ctx, geo.jet, "#d0893a", 1.2 + p.llj / 28);
+      const a = geo.jet[geo.jet.length - 2];
+      const b = geo.jet[geo.jet.length - 1];
+      const sa = toScreen(a[0], a[1]);
+      const sb = toScreen(b[0], b[1]);
+      const ang = Math.atan2(sb[1] - sa[1], sb[0] - sa[0]);
+      ctx.beginPath();
+      ctx.fillStyle = "#d0893a";
+      ctx.moveTo(sb[0], sb[1]);
+      ctx.lineTo(sb[0] - Math.cos(ang - 0.4) * 12, sb[1] - Math.sin(ang - 0.4) * 12);
+      ctx.lineTo(sb[0] - Math.cos(ang + 0.4) * 12, sb[1] - Math.sin(ang + 0.4) * 12);
+      ctx.fill();
+      const mid = geo.jet[Math.floor(geo.jet.length * 0.55)];
+      labelAt(ctx, mid[0], mid[1], "低空急流");
+    }
+    if (state.layers.wind) drawBarbs(ctx, p, field, west, south, east, north);
+  }
+
+  function drawFrontSymbols(ctx, points, kind) {
+    if (!points || points.length < 2) return;
+    let carry = 0;
+    let n = 0;
+    const spacing = 26;
+    for (let i = 1; i < points.length; i++) {
+      const a = toScreen(points[i - 1][0], points[i - 1][1]);
+      const b = toScreen(points[i][0], points[i][1]);
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const len = Math.hypot(dx, dy) || 1;
+      let dist = spacing - carry;
+      while (dist < len) {
+        const t = dist / len;
+        const x = a[0] + dx * t, y = a[1] + dy * t;
+        const ang = Math.atan2(dy, dx);
+        const px = -Math.sin(ang), py = Math.cos(ang);
+        if (kind === "cold") {
+          ctx.beginPath();
+          ctx.fillStyle = "#2f6fdb";
+          ctx.moveTo(x + px * 8, y + py * 8);
+          ctx.lineTo(x + Math.cos(ang) * 5, y + Math.sin(ang) * 5);
+          ctx.lineTo(x - Math.cos(ang) * 5, y - Math.sin(ang) * 5);
+          ctx.fill();
+        } else if (n % 2 === 0) {
+          ctx.beginPath();
+          ctx.fillStyle = "#2f6fdb";
+          ctx.moveTo(x - px * 7, y - py * 7);
+          ctx.lineTo(x + Math.cos(ang) * 4, y + Math.sin(ang) * 4);
+          ctx.lineTo(x - Math.cos(ang) * 4, y - Math.sin(ang) * 4);
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.fillStyle = "#c0392b";
+          ctx.arc(x + px * 4, y + py * 4, 4.5, Math.atan2(py, px) - 1.2, Math.atan2(py, px) + 1.2);
+          ctx.fill();
+        }
+        n += 1;
+        dist += spacing;
+      }
+      carry = len - (dist - spacing);
+      if (carry < 0) carry = 0;
+    }
+  }
+
+  function drawBarbs(ctx, p, field, west, south, east, north) {
+    const step = map.getSize().x < 760 ? 2.6 : 1.85;
+    ctx.lineWidth = 1.15;
+    ctx.strokeStyle = state.basemap === "dark" ? "#e7f2f8" : "#1c2430";
+    ctx.fillStyle = ctx.strokeStyle;
+    for (let lat = Math.ceil(south / step) * step; lat < north; lat += step) {
+      for (let lon = Math.ceil(west / step) * step; lon < east; lon += step) {
+        if (lat < 17 || lat > 35.2 || lon < 97 || lon > 124) continue;
+        const w = M.windAt(lon, lat, p, field);
+        const s = toScreen(lon, lat);
+        drawBarb(ctx, s[0], s[1], w.u, w.v);
+      }
+    }
+  }
+
+  function drawBarb(ctx, x, y, u, v) {
+    const spd = Math.hypot(u, v);
+    if (spd < 1.2) {
+      ctx.beginPath();
+      ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+      ctx.stroke();
+      return;
+    }
+    const ang = Math.atan2(-v, u) + Math.PI;
+    const len = 18;
+    const x2 = x + Math.cos(ang) * len;
+    const y2 = y + Math.sin(ang) * len;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    const ux = Math.cos(ang), uy = Math.sin(ang);
+    const px = -uy, py = ux;
+    let remain = spd;
+    let place = 0;
+    while (remain >= 18) {
+      const bx = x2 - ux * place, by = y2 - uy * place;
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx + px * 8 - ux * 6, by + py * 8 - uy * 6);
+      ctx.lineTo(bx - ux * 6, by - uy * 6);
+      ctx.closePath();
+      ctx.fill();
+      place += 7;
+      remain -= 20;
+    }
+    while (remain >= 3.5) {
+      const bx = x2 - ux * place, by = y2 - uy * place;
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx + px * 8 - ux * 3, by + py * 8 - uy * 3);
+      ctx.stroke();
+      place += 4;
+      remain -= 4;
+    }
+    if (remain >= 1.6) {
+      const bx = x2 - ux * place, by = y2 - uy * place;
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx + px * 4.5 - ux * 2, by + py * 4.5 - uy * 2);
+      ctx.stroke();
+    }
+  }
+
+  function drawIsolines(ctx, grid, cols, rows, west, south, east, north) {
+    [16, 30, 50].forEach(function (level) {
+      ctx.beginPath();
+      ctx.lineWidth = level >= 50 ? 1.4 : 1;
+      ctx.strokeStyle = level >= 50 ? "rgba(90,20,20,.8)" : "rgba(40,40,40,.55)";
+      let count = 0;
+      for (let j = 0; j < rows - 1; j++) {
+        for (let i = 0; i < cols - 1; i++) {
+          const v00 = grid[j * cols + i];
+          const v10 = grid[j * cols + i + 1];
+          const v11 = grid[(j + 1) * cols + i + 1];
+          const v01 = grid[(j + 1) * cols + i];
+          let idx = 0;
+          if (v00 >= level) idx |= 1;
+          if (v10 >= level) idx |= 2;
+          if (v11 >= level) idx |= 4;
+          if (v01 >= level) idx |= 8;
+          const pairs = ISO_CASES[idx];
+          if (!pairs) continue;
+          for (let k = 0; k < pairs.length; k++) {
+            const a = edgePoint(i, j, pairs[k][0], level, v00, v10, v11, v01, cols, rows, west, south, east, north);
+            const b = edgePoint(i, j, pairs[k][1], level, v00, v10, v11, v01, cols, rows, west, south, east, north);
+            const sa = toScreen(a[0], a[1]);
+            const sb = toScreen(b[0], b[1]);
+            ctx.moveTo(sa[0], sa[1]);
+            ctx.lineTo(sb[0], sb[1]);
+            count++;
+          }
+        }
+      }
+      if (count) ctx.stroke();
+    });
+  }
+
+  function edgePoint(i, j, edge, level, v00, v10, v11, v01, cols, rows, west, south, east, north) {
+    const vals = [v00, v10, v11, v01, v00];
+    const corners = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1], [i, j]];
+    const e0 = [0, 1, 2, 3][edge];
+    const a = corners[e0], b = corners[e0 + 1];
+    const va = vals[e0], vb = vals[e0 + 1];
+    const t = clamp((level - va) / ((vb - va) || 1e-6), 0, 1);
+    const gi = a[0] + (b[0] - a[0]) * t;
+    const gj = a[1] + (b[1] - a[1]) * t;
+    return [
+      west + (east - west) * (gi / (cols - 1)),
+      north - (north - south) * (gj / (rows - 1))
+    ];
+  }
+
+  function updateCities(p, field) {
+    const z = map.getZoom();
+    let bestRank = [];
+    for (let i = 0; i < SOUTH_CITIES.length; i++) {
+      const city = SOUTH_CITIES[i];
+      const r = M.rain(city.lon, city.lat, p, field, { wind: false });
+      const marker = markers[city.id];
+      const el = marker && marker.getElement();
+      if (el) {
+        const dot = el.querySelector("i");
+        const name = el.querySelector("b");
+        const c = M.color(Math.max(r.total, 0.3));
+        const fill = r.total < 0.1 ? "#d9e2ea" : "rgb(" + c[0] + "," + c[1] + "," + c[2] + ")";
+        if (dot && dot._fill !== fill) { dot.style.background = fill; dot._fill = fill; }
+        const showNum = (city.tier === 1 && z >= 6) || z >= 7.1;
+        const text = showNum ? city.name + " " + r.total.toFixed(0) : city.name;
+        if (name && name._text !== text) { name.textContent = text; name._text = text; }
+        el.querySelector(".city").classList.toggle("on", state.focus.type === "city" && state.focus.id === city.id);
+      }
+      if (state.region === "全部" || city.region === state.region) bestRank.push({ city: city, mm: r.total, dominant: r.dominant });
+    }
+    bestRank.sort(function (a, b) { return b.mm - a.mm; });
+    const rank = document.getElementById("rank");
+    const top = bestRank.slice(0, 8);
+    const sig = top.map(function (row) { return row.city.id + row.mm.toFixed(1); }).join("|") + state.focus.type + (state.focus.id || "");
+    if (rank._sig !== sig) {
+      rank._sig = sig;
+      rank.innerHTML = top.map(function (row) {
+        const on = state.focus.type === "city" && state.focus.id === row.city.id ? " on" : "";
+        return "<li><button type='button' class='" + on + "' data-id='" + row.city.id + "'><span>" + row.city.name + "</span><span>" + row.mm.toFixed(1) + "</span></button></li>";
+      }).join("");
+      rank.querySelectorAll("button").forEach(function (btn) {
+        btn.addEventListener("click", function () { selectCity(btn.dataset.id, false); });
+      });
+    }
+  }
+
+  function updateInspector(p, field) {
+    const pt = focusPoint();
+    const full = M.rain(pt.lon, pt.lat, p, field);
+    document.getElementById("placeName").textContent = pt.name;
+    document.getElementById("placeMeta").textContent = (pt.prov || "选点") + (pt.region ? " · " + pt.region : "") + "  " + pt.lat.toFixed(2) + "°N " + pt.lon.toFixed(2) + "°E";
+    document.getElementById("placeMm").textContent = full.total.toFixed(1);
+    const cat = document.getElementById("placeCat");
+    cat.textContent = M.category(full.total);
+    const col = M.color(Math.max(full.total, 0.4));
+    cat.style.background = full.total < 0.1 ? "#d7d1c6" : "rgb(" + col[0] + "," + col[1] + "," + col[2] + ")";
+    document.getElementById("placeWind").textContent = "示意风（约 850 hPa）" + M.windText(full.wind.u, full.wind.v);
+    const why = document.getElementById("placeWhy");
+    why.textContent = full.total < 0.1
+      ? "这里目前几乎没有降水。"
+      : "主导系统是" + M.dominantLabel(full.dominant) + (full.suppress > 0.45 ? "，同时受到副高主体抑制。" : "。");
+    const entries = M.PART_LABELS.map(function (pair) {
+      return { key: pair[0], label: pair[1], v: full.parts[pair[0]] || 0 };
+    }).filter(function (d) { return d.v >= 0.15; }).sort(function (a, b) { return b.v - a.v; });
+    const maxPart = entries.length ? entries[0].v : 1;
+    document.getElementById("parts").innerHTML = entries.map(function (d) {
+      return "<div class='part'><span>" + d.label + "</span><b style='width:" + Math.max(6, d.v / maxPart * 100) + "%'></b><i>" + d.v.toFixed(1) + "</i></div>";
+    }).join("") || "<p class='fine'>各系统在这里的贡献都很小。</p>";
+    if (state.focus.type === "point") {
+      if (!map.hasLayer(probeMarker)) probeMarker.addTo(map);
+      probeMarker.setLatLng([pt.lat, pt.lon]);
+    } else if (map.hasLayer(probeMarker)) {
+      map.removeLayer(probeMarker);
+    }
+    if (state.chartDirty && !state.interacting) {
+      state.series = M.series(p, pt.lon, pt.lat, state.duration, 1);
+      state.chartDirty = false;
+    }
+    drawChart(state.series, state.t, state.duration);
+  }
+
+  function drawChart(series, t, duration) {
+    const canvas = document.getElementById("chart");
+    if (!canvas) return;
+    const w = canvas.clientWidth || 300;
+    if (w < 20) return;
+    const h = 148;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (canvas.width !== Math.round(w * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const pad = { l: 32, r: 8, t: 12, b: 22 };
+    let ymax = 10;
+    for (let i = 0; i < series.length; i++) ymax = Math.max(ymax, series[i].mm);
+    const steps = [10, 15, 20, 30, 40, 60, 80, 100, 120];
+    for (let i = 0; i < steps.length; i++) { if (steps[i] >= ymax) { ymax = steps[i]; break; } }
+    ctx.strokeStyle = "rgba(214,186,122,.25)";
+    ctx.fillStyle = "#b7b0a2";
+    ctx.font = "11px sans-serif";
+    ctx.textAlign = "right";
+    [0, 0.5, 1].forEach(function (g) {
+      const y = pad.t + (1 - g) * (h - pad.t - pad.b);
+      ctx.beginPath();
+      ctx.moveTo(pad.l, y);
+      ctx.lineTo(w - pad.r, y);
+      ctx.stroke();
+      ctx.fillText(String(Math.round(ymax * g)), pad.l - 4, y + 3);
+    });
+    if (!series.length) return;
+    function xOf(tt) { return pad.l + (tt / Math.max(duration, 1)) * (w - pad.l - pad.r); }
+    function yOf(mm) { return pad.t + (1 - mm / ymax) * (h - pad.t - pad.b); }
+    ctx.beginPath();
+    series.forEach(function (pt, i) {
+      const x = xOf(pt.t), y = yOf(pt.mm);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.lineTo(xOf(series[series.length - 1].t), yOf(0));
+    ctx.lineTo(xOf(series[0].t), yOf(0));
+    ctx.closePath();
+    ctx.fillStyle = "rgba(198,161,90,.18)";
+    ctx.fill();
+    ctx.beginPath();
+    series.forEach(function (pt, i) {
+      const x = xOf(pt.t), y = yOf(pt.mm);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = "#e7c98a";
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    const x = xOf(t);
+    ctx.beginPath();
+    ctx.moveTo(x, pad.t);
+    ctx.lineTo(x, h - pad.b);
+    ctx.strokeStyle = "#f6f1e7";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = "#b7b0a2";
+    ctx.textAlign = "left";
+    ctx.fillText("0h", pad.l, h - 6);
+    ctx.textAlign = "right";
+    ctx.fillText(duration + "h", w - pad.r, h - 6);
+  }
+
+  function updateStory(p, field) {
+    const points = [];
+    for (let i = 0; i < SOUTH_CITIES.length; i++) {
+      const c = SOUTH_CITIES[i];
+      if (c.tier <= 2) points.push(c);
+    }
+    const story = M.summarize(p, field, points);
+    state.story = story;
+    if (ui.storyTitle.textContent !== story.headline) ui.storyTitle.textContent = story.headline;
+    ui.storyDetail.textContent = " " + story.detail;
+    const g = state.gridMax;
+    let where = "";
+    if (g) {
+      let nearest = null, best = 1.3;
+      for (let i = 0; i < SOUTH_CITIES.length; i++) {
+        const c = SOUTH_CITIES[i];
+        const d = Math.hypot(c.lon - g.lon, c.lat - g.lat);
+        if (d < best) { best = d; nearest = c; }
+      }
+      where = nearest ? nearest.name + "附近" : g.lat.toFixed(1) + "°N";
+      ui.maxBadge.textContent = "画面最大 " + g.mm.toFixed(1) + " 毫米/小时 · " + where;
+    }
+    ui.facts.textContent =
+      "冷锋 " + field.frontLat.toFixed(1) + "°N · 梅雨锋 " + field.meiyuLat.toFixed(1) + "°N · 南支槽 " +
+      field.troughLon.toFixed(1) + "°E · 副高西脊 " + field.sthWest.toFixed(1) + "°E · 低涡 " +
+      field.vortices[0].lon.toFixed(1) + "°E";
+  }
+
+  function updateChrome() {
+    const phaseText = { idle: "待模拟", playing: "模拟中", paused: "已暂停", done: "模拟完成" };
+    ui.phase.textContent = phaseText[state.phase] || "待模拟";
+    ui.phase.className = "pill " + state.phase;
+    ui.clock.textContent = M.clockLabel(state.params, state.t);
+    ui.lead.textContent = "T+" + state.t.toFixed(1) + " h";
+    ui.scrubNow.textContent = "T+" + state.t.toFixed(1) + " h";
+    ui.scrubEnd.textContent = state.duration + " h";
+    ui.timeRange.max = String(state.duration);
+    if (!state.scrubbing) ui.timeRange.value = String(state.t);
+    ui.start.textContent = (state.started || state.phase === "done") ? "重新模拟" : "开始模拟";
+    ui.pause.textContent = state.playing ? "暂停" : (state.phase === "done" ? "重播" : "播放");
+    ui.play.textContent = state.playing ? "Ⅱ" : "▶";
+    ui.play.setAttribute("aria-label", state.playing ? "暂停" : "播放");
+    const tabPlay = document.getElementById("tabPlay");
+    if (tabPlay) tabPlay.textContent = state.playing ? "暂停" : "开始";
+    const season = document.getElementById("seasonNote");
+    if (!season) {
+      const clockGroup = ui.controls.querySelectorAll(".group");
+      const last = clockGroup[clockGroup.length - 1];
+      if (last) {
+        const p = document.createElement("p");
+        p.id = "seasonNote";
+        p.className = "fine";
+        last.appendChild(p);
+      }
+    }
+    const note = document.getElementById("seasonNote");
+    if (note) note.textContent = "季节背景：" + M.seasonName(state.params.month) + "。它只轻微改水汽，雨带位置仍由各系统的数值决定。";
+  }
+
+  function startFresh() {
+    state.t = 0;
+    state.playing = true;
+    state.phase = "playing";
+    state.started = true;
+    state.dirty = true;
+    updateChrome();
+  }
+  function togglePlay() {
+    if (!state.playing && (state.phase === "done" || state.t >= state.duration - 0.05)) {
+      startFresh();
+      return;
+    }
+    if (!state.playing && state.phase === "idle" && state.t <= 0.05) {
+      startFresh();
+      return;
+    }
+    state.playing = !state.playing;
+    state.phase = state.playing ? "playing" : "paused";
+    if (state.playing) state.started = true;
+    state.dirty = true;
+    updateChrome();
+  }
+
+  ui.start.addEventListener("click", startFresh);
+  ui.pause.addEventListener("click", togglePlay);
+  ui.play.addEventListener("click", togglePlay);
+  ui.timeRange.addEventListener("pointerdown", function () {
+    state.scrubbing = true;
+    if (state.playing) { state.playing = false; state.phase = "paused"; }
+  });
+  ui.timeRange.addEventListener("input", function () {
+    state.t = Number(ui.timeRange.value);
+    state.dirty = true;
+    if (state.phase === "idle") state.phase = "paused";
+  });
+  ui.timeRange.addEventListener("pointerup", function () { state.scrubbing = false; });
+  ui.timeRange.addEventListener("change", function () { state.scrubbing = false; });
+  document.getElementById("cityToggle").addEventListener("click", function () {
+    document.getElementById("side").classList.toggle("open");
+  });
+  document.getElementById("tabbar").addEventListener("click", function (e) {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    const tab = btn.dataset.tab;
+    const dock = document.getElementById("dock");
+    const side = document.getElementById("side");
+    if (tab === "play") { togglePlay(); return; }
+    if (tab === "params") {
+      const open = !dock.classList.contains("open");
+      dock.classList.toggle("open", open);
+      side.classList.remove("open");
+    } else {
+      const open = !side.classList.contains("open");
+      side.classList.toggle("open", open);
+      dock.classList.remove("open");
+      state.chartDirty = true;
+    }
+  });
+  document.addEventListener("keydown", function (e) {
+    const tag = document.activeElement && document.activeElement.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA") return;
+    if (e.code === "Space") { e.preventDefault(); togglePlay(); }
+    if (e.code === "ArrowRight") { state.t = Math.min(state.duration, state.t + 1); state.dirty = true; }
+    if (e.code === "ArrowLeft") { state.t = Math.max(0, state.t - 1); state.dirty = true; }
+  });
+  window.addEventListener("resize", function () {
+    map.invalidateSize();
+    state.dirty = true;
+    state.chartDirty = true;
+  });
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.12, (now - last) / 1000);
+    last = now;
+    if (state.playing) {
+      state.t = Math.min(state.duration, state.t + dt * state.speed);
+      if (state.t >= state.duration - 0.02) {
+        state.t = state.duration;
+        state.playing = false;
+        state.phase = "done";
+      }
+      state.dirty = true;
+    }
+    if (state.dirty && !state.mapMoving) {
+      const p = M.normalize(state.params);
+      let field;
+      try {
+        field = M.prepare(p, state.t);
+        drawMap(p, field);
+        updateCities(p, field);
+        updateInspector(p, field);
+        updateStory(p, field);
+      } catch (err) {
+        console.error(err);
+        if (!frame._told) { showToast("画面绘制时出错，请刷新后再试。"); frame._told = true; }
+      }
+      state.dirty = false;
+    } else if (state.playing) {
+      state.dirty = true;
+    }
+    updateChrome();
+    requestAnimationFrame(frame);
+  }
+
+  buildControls();
+  buildLayers();
+  buildInspector();
+  drawLegend();
+  applyPreset("meiyu");
+  setBasemap("terrain");
+  addVectors();
+  addCities();
+  map.whenReady(function () {
+    map.fitBounds([[17.6, 97.3], [34.5, 123.1]], { padding: [24, 24], animate: false });
+    syncZoomClass();
+    state.dirty = true;
+    requestAnimationFrame(frame);
+  });
+})();

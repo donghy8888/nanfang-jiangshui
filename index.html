@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>南方降水演变模拟台</title>
+  <meta name="description" content="秦岭—淮河以南的理想化降水演变模拟。调节副高、冷空气、南支槽、梅雨锋等系统，查看毫米/小时雨强。不含台风雨。">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect fill='%23101411' width='64' height='64' rx='12'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-size='32' fill='%23f3e6c4'%3E雨%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div id="app">
+    <header id="topbar">
+      <div class="brand">
+        <div class="seal" aria-hidden="true">雨</div>
+        <div>
+          <h1>南方降水演变模拟台</h1>
+          <p>秦岭—淮河以南 · 理想化天气学模拟 · 不含台风降水</p>
+        </div>
+      </div>
+      <div class="top-meta">
+        <span id="phasePill" class="pill idle">待模拟</span>
+        <time id="clock">6月15日 14:00</time>
+        <span id="lead">T+0.0 h</span>
+        <button id="cityToggle" class="chip" type="button">城市</button>
+      </div>
+    </header>
+    <div id="workspace">
+      <aside id="dock">
+        <div class="scroll" id="controls"></div>
+        <div class="actions">
+          <button id="startBtn" class="primary" type="button">开始模拟</button>
+          <button id="pauseBtn" class="ghost" type="button">播放</button>
+          <p id="actionHint">先把各系统调到想要的初始状态，再开始。播放后冷空气南压，南支槽和低涡东移，对流与急流随昼夜变化。</p>
+        </div>
+      </aside>
+      <section id="stage">
+        <div id="map" class="base-terrain"></div>
+        <div class="map-ui">
+          <div class="top-tools">
+            <div class="layer-row" id="layers"></div>
+            <div class="basemap" id="basemap"></div>
+          </div>
+          <div id="maxBadge" class="glass">最大 —</div>
+          <aside id="legend" class="glass">
+            <div class="legend-title">小时雨强 <span>毫米/小时</span></div>
+            <div class="legend-body">
+              <canvas id="legendBar" width="14" height="168"></canvas>
+              <div id="legendTicks"></div>
+            </div>
+            <ul class="sym">
+              <li><i class="swatch s588"></i>588 副高</li>
+              <li><i class="swatch scold"></i>冷锋</li>
+              <li><i class="swatch smeiyu"></i>梅雨锋</li>
+              <li><i class="swatch strough"></i>南支槽</li>
+              <li><i class="swatch sshear"></i>切变线</li>
+              <li><i class="swatch svortex"></i>低涡</li>
+              <li><i class="swatch sjet"></i>低空急流</li>
+            </ul>
+          </aside>
+          <div id="timeline" class="glass">
+            <div class="story"><strong id="storyTitle">正在准备初始场</strong><span id="storyDetail"></span></div>
+            <div class="transport">
+              <button id="playBtn" type="button" aria-label="播放或暂停">▶</button>
+              <div class="scrub">
+                <div class="scrub-meta"><span id="scrubStart">起点</span><span id="scrubNow">T+0 h</span><span id="scrubEnd">72 h</span></div>
+                <input id="timeRange" type="range" min="0" max="72" step="0.1" value="0" aria-label="模拟时刻">
+              </div>
+              <div class="speed" id="speeds"></div>
+            </div>
+            <div class="facts" id="facts"></div>
+          </div>
+          <div id="toast" role="status"></div>
+        </div>
+      </section>
+      <aside id="side">
+        <div class="scroll" id="inspector"></div>
+      </aside>
+    </div>
+    <nav id="tabbar">
+      <button type="button" data-tab="params">参数</button>
+      <button type="button" data-tab="play" id="tabPlay">开始</button>
+      <button type="button" data-tab="city">城市</button>
+    </nav>
+  </div>
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="js/geo.js"></script>
+  <script src="js/cities.js"></script>
+  <script src="js/model.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
