@@ -635,9 +635,9 @@
       const west = bounds.getWest(), east = bounds.getEast();
       const south = bounds.getSouth(), north = bounds.getNorth();
       const coarse = state.interacting;
-      const step = coarse ? 0.5 : 0.3;
-      const cols = clamp(Math.round((east - west) / step), 32, coarse ? 52 : 86);
-      const rows = clamp(Math.round((north - south) / step), 24, coarse ? 40 : 66);
+      const step = coarse ? 0.48 : 0.18;
+      const cols = clamp(Math.round((east - west) / step), 32, coarse ? 52 : 120);
+      const rows = clamp(Math.round((north - south) / step), 24, coarse ? 40 : 92);
       const out = M.gridOut();
       const grid = new Float32Array(cols * rows);
       const flux = state.layers.flux ? new Float32Array(cols * rows) : null;
@@ -697,7 +697,7 @@
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingEnabled = false;
       ctx.drawImage(off, 0, 0, size.x, size.y);
       if (state.layers.rain) drawIsolines(ctx, grid, cols, rows, west, south, east, north);
       drawSystems(ctx, p, field, west, south, east, north);
@@ -1194,10 +1194,11 @@
       where = nearest ? nearest.name + "附近" : g.lat.toFixed(1) + "°N";
       ui.maxBadge.textContent = "画面最大 " + g.mm.toFixed(1) + " 毫米/小时 · " + where;
     }
+    const stage = field.life == null ? "" : (field.life > 0.82 ? "旺盛" : field.life > 0.48 ? "维持" : "衰减");
     ui.facts.textContent =
       "冷锋 " + field.frontLat.toFixed(1) + "°N · 梅雨锋 " + field.meiyuLat.toFixed(1) + "°N · 南支槽 " +
       field.troughLon.toFixed(1) + "°E · 副高西脊 " + field.sthWest.toFixed(1) + "°E · 低涡 " +
-      field.vortices[0].lon.toFixed(1) + "°E";
+      field.vortices[0].lon.toFixed(1) + "°E" + (stage ? " · 雨势" + stage : "");
   }
 
   function updateChrome() {
