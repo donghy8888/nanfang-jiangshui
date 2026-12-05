@@ -95,6 +95,9 @@
   };
 
   function clamp(x, a, b) { return Math.max(a, Math.min(b, x)); }
+  function setText(el, text) {
+    if (el && el.textContent !== text) el.textContent = text;
+  }
   function fmt(v, step) {
     if (step >= 1) return String(Math.round(v));
     return (Math.round(v * 2) / 2).toFixed(1);
@@ -634,8 +637,8 @@
       const bounds = map.getBounds();
       const west = bounds.getWest(), east = bounds.getEast();
       const south = bounds.getSouth(), north = bounds.getNorth();
-      const coarse = state.interacting;
-      const step = coarse ? 0.48 : 0.18;
+      const coarse = state.interacting || state.playing;
+      const step = coarse ? 0.42 : 0.18;
       const cols = clamp(Math.round((east - west) / step), 32, coarse ? 52 : 120);
       const rows = clamp(Math.round((north - south) / step), 24, coarse ? 40 : 92);
       const out = M.gridOut();
@@ -1058,7 +1061,7 @@
     bestRank.sort(function (a, b) { return b.mm - a.mm; });
     const rank = document.getElementById("rank");
     const top = bestRank.slice(0, 8);
-    const sig = top.map(function (row) { return row.city.id + row.mm.toFixed(1); }).join("|") + state.focus.type + (state.focus.id || "");
+    const sig = top.map(function (row) { return row.city.id + ":" + row.mm.toFixed(0); }).join("|") + state.focus.type + (state.focus.id || "");
     if (rank._sig !== sig) {
       rank._sig = sig;
       rank.innerHTML = top.map(function (row) {
@@ -1094,9 +1097,14 @@
       return { key: pair[0], label: pair[1], v: full.parts[pair[0]] || 0 };
     }).filter(function (d) { return d.v >= 0.15; }).sort(function (a, b) { return b.v - a.v; });
     const maxPart = entries.length ? entries[0].v : 1;
-    document.getElementById("parts").innerHTML = entries.map(function (d) {
-      return "<div class='part'><span>" + d.label + "</span><b style='width:" + Math.max(6, d.v / maxPart * 100) + "%'></b><i>" + d.v.toFixed(1) + "</i></div>";
-    }).join("") || "<p class='fine'>各系统在这里的贡献都很小。</p>";
+    const partsEl = document.getElementById("parts");
+    const partsSig = entries.map(function (d) { return d.key + d.v.toFixed(0); }).join("|");
+    if (partsEl._sig !== partsSig) {
+      partsEl._sig = partsSig;
+      partsEl.innerHTML = entries.map(function (d) {
+        return "<div class='part'><span>" + d.label + "</span><b style='width:" + Math.max(6, d.v / maxPart * 100) + "%'></b><i>" + d.v.toFixed(1) + "</i></div>";
+      }).join("") || "<p class='fine'>各系统在这里的贡献都很小。</p>";
+    }
     if (!map.hasLayer(probeMarker)) probeMarker.addTo(map);
     probeMarker.setLatLng([pt.lat, pt.lon]);
     if (state.chartDirty && !state.interacting) {
@@ -1180,8 +1188,8 @@
     }
     const story = M.summarize(p, field, points);
     state.story = story;
-    if (ui.storyTitle.textContent !== story.headline) ui.storyTitle.textContent = story.headline;
-    ui.storyDetail.textContent = " " + story.detail;
+    setText(ui.storyTitle, story.headline);
+    setText(ui.storyDetail, " " + story.detail);
     const g = state.gridMax;
     let where = "";
     if (g) {
@@ -1192,33 +1200,38 @@
         if (d < best) { best = d; nearest = c; }
       }
       where = nearest ? nearest.name + "附近" : g.lat.toFixed(1) + "°N";
-      ui.maxBadge.textContent = "画面最大 " + g.mm.toFixed(1) + " 毫米/小时 · " + where;
+      setText(ui.maxBadge, "画面最大 " + g.mm.toFixed(1) + " 毫米/小时 · " + where);
     }
     const stage = field.life == null ? "" : (field.life > 0.82 ? "旺盛" : field.life > 0.48 ? "维持" : "衰减");
-    ui.facts.textContent =
+    setText(ui.facts,
       "冷锋 " + field.frontLat.toFixed(1) + "°N · 梅雨锋 " + field.meiyuLat.toFixed(1) + "°N · 南支槽 " +
       field.troughLon.toFixed(1) + "°E · 副高西脊 " + field.sthWest.toFixed(1) + "°E · 低涡 " +
-      field.vortices[0].lon.toFixed(1) + "°E" + (stage ? " · 雨势" + stage : "");
+      field.vortices[0].lon.toFixed(1) + "°E" + (stage ? " · 雨势" + stage : ""));
   }
 
   function updateChrome() {
     const phaseText = { idle: "待模拟", playing: "模拟中", paused: "已暂停", done: "模拟完成" };
-    ui.phase.textContent = phaseText[state.phase] || "待模拟";
-    ui.phase.className = "pill " + state.phase;
-    ui.clock.textContent = M.clockLabel(state.params, state.t);
-    ui.lead.textContent = "T+" + state.t.toFixed(1) + " h";
-    ui.scrubNow.textContent = "T+" + state.t.toFixed(1) + " h";
-    ui.scrubEnd.textContent = state.duration + " h";
-    ui.timeRange.max = String(state.duration);
-    if (!state.scrubbing) ui.timeRange.value = String(state.t);
-    ui.start.textContent = (state.started || state.phase === "done") ? "重新模拟" : "开始模拟";
-    ui.pause.textContent = state.playing ? "暂停" : (state.phase === "done" ? "重播" : "播放");
-    ui.play.textContent = state.playing ? "Ⅱ" : "▶";
-    ui.play.setAttribute("aria-label", state.playing ? "暂停" : "播放");
+    setText(ui.phase, phaseText[state.phase] || "待模拟");
+    const phaseClass = "pill " + state.phase;
+    if (ui.phase.className !== phaseClass) ui.phase.className = phaseClass;
+    setText(ui.clock, M.clockLabel(state.params, state.t));
+    setText(ui.lead, "T+" + state.t.toFixed(1) + " h");
+    setText(ui.scrubNow, "T+" + state.t.toFixed(1) + " h");
+    setText(ui.scrubEnd, state.duration + " h");
+    const durationMax = String(state.duration);
+    if (ui.timeRange.max !== durationMax) ui.timeRange.max = durationMax;
+    if (!state.scrubbing && document.activeElement !== ui.timeRange) {
+      if (Math.abs(Number(ui.timeRange.value) - state.t) > 0.05) ui.timeRange.value = String(state.t);
+    }
+    setText(ui.start, (state.started || state.phase === "done") ? "重新模拟" : "开始模拟");
+    setText(ui.pause, state.playing ? "暂停" : (state.phase === "done" ? "重播" : "播放"));
+    setText(ui.play, state.playing ? "Ⅱ" : "▶");
+    const playLabel = state.playing ? "暂停" : "播放";
+    if (ui.play.getAttribute("aria-label") !== playLabel) ui.play.setAttribute("aria-label", playLabel);
     const tabPlay = document.getElementById("tabPlay");
-    if (tabPlay) tabPlay.textContent = state.playing ? "暂停" : "开始";
+    if (tabPlay) setText(tabPlay, state.playing ? "暂停" : "开始");
     const tag = document.getElementById("runTag");
-    if (tag) tag.textContent = state.run ? "第 " + state.run + " 次演算" : "预览";
+    if (tag) setText(tag, state.run ? "第 " + state.run + " 次演算" : "预览");
     const season = document.getElementById("seasonNote");
     if (!season) {
       const clockGroup = ui.controls.querySelectorAll(".group");
@@ -1231,7 +1244,7 @@
       }
     }
     const note = document.getElementById("seasonNote");
-    if (note) note.textContent = "季节背景：" + M.seasonName(state.params.month) + "。它只轻微改水汽，雨带位置仍由各系统的数值决定。";
+    if (note) setText(note, "季节背景：" + M.seasonName(state.params.month) + "。它只轻微改水汽，雨带位置仍由各系统的数值决定。");
   }
 
   function startFresh() {
@@ -1314,10 +1327,24 @@
   });
 
   let last = performance.now();
+  let lastPaint = 0;
+  let paintQueued = false;
+  function schedulePaint(now) {
+    if (paintQueued || state.mapMoving || !state.dirty) return;
+    const gap = state.playing ? 180 : 0;
+    if (now - lastPaint < gap) return;
+    paintQueued = true;
+    setTimeout(function () {
+      paintQueued = false;
+      if (state.mapMoving || !state.dirty) return;
+      lastPaint = performance.now();
+      paintScene();
+    }, 0);
+  }
   function frame(now) {
     const dt = Math.min(0.12, (now - last) / 1000);
     last = now;
-    if (state.playing) {
+    if (state.playing && !state.scrubbing) {
       state.t = Math.min(state.duration, state.t + dt * state.speed);
       if (state.t >= state.duration - 0.02) {
         state.t = state.duration;
@@ -1326,11 +1353,8 @@
       }
       state.dirty = true;
     }
-    if (state.dirty && !state.mapMoving) paintScene();
-    else if (state.playing) {
-      state.dirty = true;
-    }
     updateChrome();
+    schedulePaint(now);
     requestAnimationFrame(frame);
   }
 
