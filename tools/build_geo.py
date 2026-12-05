@@ -13,6 +13,7 @@ OUT = ROOT / "js" / "geo.js"
 sys.setrecursionlimit(20000)
 
 PROVINCES = [
+    110000, 120000, 130000, 140000, 150000,
     310000, 320000, 330000, 340000, 350000, 360000,
     420000, 430000, 440000, 450000, 460000,
     500000, 510000, 520000, 530000,
@@ -35,8 +36,14 @@ RIVER_ZH = {
     "Lancang": "澜沧江",
     "Nu": "怒江",
     "Hong": "红河",
+    "Huang": "黄河",
+    "Huang He": "黄河",
+    "Yellow": "黄河",
+    "Hailar": "海拉尔河",
+    "Xiliao": "西辽河",
+    "Liao": "辽河",
 }
-MAJOR = {"长江", "金沙江", "西江", "浔江", "红水河", "南盘江"}
+MAJOR = {"长江", "金沙江", "西江", "浔江", "红水河", "南盘江", "黄河"}
 LAKE_ZH = {
     "Dongting": "洞庭湖",
     "Poyang": "鄱阳湖",
@@ -45,9 +52,11 @@ LAKE_ZH = {
     "Dian": "滇池",
     "Erhai": "洱海",
     "Hongze": "洪泽湖",
+    "Hulun": "呼伦湖",
+    "Dalai": "达赉湖",
 }
 
-BBOX = (96.0, 16.5, 124.5, 35.2)  # west, south, east, north
+BBOX = (97.0, 16.5, 127.2, 53.8)  # west, south, east, north — south China plus all of North China
 
 
 def fetch(url):
@@ -287,6 +296,9 @@ def main():
         "沅江": (111.0, 28.2),
         "岷江": (103.8, 29.6),
         "澜沧江": (100.8, 24.5),
+        "黄河": (110.5, 35.2),
+        "海拉尔河": (119.3, 49.3),
+        "西辽河": (122.2, 43.6),
     }
     for name, target in wanted.items():
         best, bd = None, 1e9

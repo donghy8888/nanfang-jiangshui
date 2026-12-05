@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>南方降水演变模拟台</title>
-  <meta name="description" content="秦岭—淮河以南的理想化降水演变模拟。调节副高、冷空气、南支槽、梅雨锋等系统，查看毫米/小时雨强。不含台风雨。">
+  <title>南方与华北降水演变模拟台</title>
+  <meta name="description" content="秦岭—淮河以南，以及华北全境（京津冀、山西、内蒙古）的理想化降水演变模拟。不含台风雨。">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect fill='%23101411' width='64' height='64' rx='12'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-size='32' fill='%23f3e6c4'%3E雨%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="css/app.css">
@@ -15,8 +15,8 @@
       <div class="brand">
         <div class="seal" aria-hidden="true">雨</div>
         <div>
-          <h1>南方降水演变模拟台</h1>
-          <p>秦岭—淮河以南 · 理想化天气学模拟 · 不含台风降水</p>
+          <h1>南方与华北降水演变模拟台</h1>
+          <p>秦岭—淮河以南，以及华北全境 · 不含台风降水</p>
         </div>
       </div>
       <div class="top-meta">
@@ -41,6 +41,7 @@
         <div class="map-ui">
           <div class="top-tools">
             <div class="layer-row" id="layers"></div>
+            <div class="basemap" id="views"></div>
             <div class="basemap" id="basemap"></div>
           </div>
           <button id="locus" class="glass" type="button">
