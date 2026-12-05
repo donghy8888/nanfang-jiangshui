@@ -20,6 +20,7 @@
         </div>
       </div>
       <div class="top-meta">
+        <span id="runTag" class="pill">预览</span>
         <span id="phasePill" class="pill idle">待模拟</span>
         <time id="clock">6月15日 14:00</time>
         <span id="lead">T+0.0 h</span>
@@ -32,7 +33,7 @@
         <div class="actions">
           <button id="startBtn" class="primary" type="button">开始模拟</button>
           <button id="pauseBtn" class="ghost" type="button">播放</button>
-          <p id="actionHint">先把各系统调到想要的初始状态，再开始。播放后冷空气南压，南支槽和低涡东移，对流与急流随昼夜变化。</p>
+          <p id="actionHint">先调系统，地图立刻变化。再按开始模拟：换一次演算，雨带随后移动、加强或减弱。</p>
         </div>
       </aside>
       <section id="stage">
@@ -42,6 +43,11 @@
             <div class="layer-row" id="layers"></div>
             <div class="basemap" id="basemap"></div>
           </div>
+          <button id="locus" class="glass" type="button">
+            <b id="locusName">武汉</b>
+            <span id="locusMm">—</span>
+            <em>点地图更换</em>
+          </button>
           <div id="maxBadge" class="glass">最大 —</div>
           <aside id="legend" class="glass">
             <div class="legend-title">小时雨强 <span>毫米/小时</span></div>
@@ -50,7 +56,7 @@
               <div id="legendTicks"></div>
             </div>
             <ul class="sym">
-              <li><i class="swatch s588"></i>588 副高</li>
+              <li><i class="swatch s588"></i>副高</li>
               <li><i class="swatch scold"></i>冷锋</li>
               <li><i class="swatch smeiyu"></i>梅雨锋</li>
               <li><i class="swatch strough"></i>南支槽</li>

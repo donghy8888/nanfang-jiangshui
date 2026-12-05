@@ -449,7 +449,7 @@
     {
       id: "sth",
       title: "副热带高压",
-      hint: "西脊点越小，高压越向西伸；脊线是高压轴线所在的纬度。",
+      hint: "高压内部少雨。西伸会把干区推进华南，东退则把雨区放回来。",
       items: [
         { key: "sthStrength", label: "强度", min: 0, max: 100, step: 1, unit: "" },
         { key: "sthWest", label: "西脊点", min: 100, max: 132, step: 0.5, unit: "°E" },
@@ -459,7 +459,7 @@
     {
       id: "cold",
       title: "冷空气",
-      hint: "南界是开始时的冷锋纬度。强度越大，模拟中冷空气越往南推，锋面雨越强。",
+      hint: "南界是开始时的锋面位置。强度越大，按下开始后冷锋越往南推，锋后转干。",
       items: [
         { key: "coldIntensity", label: "强度", min: 0, max: 100, step: 1, unit: "" },
         { key: "coldSouth", label: "初始南界", min: 22, max: 34, step: 0.5, unit: "°N" },
@@ -470,7 +470,7 @@
     {
       id: "trough",
       title: "南支槽",
-      hint: "槽线经度以 27°N 为基准。负的倾斜表示槽的南段更偏西，这是常见的东北—西南走向。",
+      hint: "槽前（东侧）有雨，槽后较干。按下开始后槽向东移。负的倾斜是常见的东北—西南走向。",
       items: [
         { key: "troughIntensity", label: "强度", min: 0, max: 100, step: 1, unit: "" },
         { key: "troughLon", label: "槽线经度", min: 90, max: 118, step: 0.5, unit: "°E" },
@@ -481,7 +481,7 @@
     {
       id: "meiyu",
       title: "梅雨锋",
-      hint: "准静止锋雨带的强度、所在纬度和宽度。与冷锋靠近时会相互加强。",
+      hint: "一条窄雨带，不是整片华南。纬度决定它横在江南还是江淮。",
       items: [
         { key: "meiyuIntensity", label: "强度", min: 0, max: 100, step: 1, unit: "" },
         { key: "meiyuLat", label: "锋面纬度", min: 23, max: 33.5, step: 0.5, unit: "°N" },
@@ -491,7 +491,7 @@
     {
       id: "conv",
       title: "对流雨",
-      hint: "控制暖区里的不稳定程度。日变化越大，午后越强、夜间越弱。",
+      hint: "暖区里分散的雨团。日变化大时，午后出现、夜里消散。",
       items: [
         { key: "convIntensity", label: "不稳定度", min: 0, max: 100, step: 1, unit: "" },
         { key: "diurnalAmp", label: "日变化", min: 0, max: 100, step: 1, unit: "" }
@@ -500,7 +500,7 @@
     {
       id: "monsoon",
       title: "西南季风与低空急流",
-      hint: "季风提供大范围西南风和水汽，急流是其中更窄、更强的一支，夜里常在锋前加强。",
+      hint: "雨集中在急流轴和出口附近，夜里往往更强，不会铺满整个南方。",
       items: [
         { key: "monsoon", label: "季风强度", min: 0, max: 100, step: 1, unit: "" },
         { key: "llj", label: "急流强度", min: 0, max: 100, step: 1, unit: "" }
@@ -509,7 +509,7 @@
     {
       id: "shear",
       title: "切变线与西南低涡",
-      hint: "切变线是风场辐合带。低涡默认从盆地东部出发，模拟中会向东北方向移动并再度生成。",
+      hint: "切变是细长雨带。低涡是一块逗号状雨区，按下开始后向东北移动。",
       items: [
         { key: "shearIntensity", label: "切变强度", min: 0, max: 100, step: 1, unit: "" },
         { key: "shearLat", label: "切变纬度", min: 23, max: 33.5, step: 0.5, unit: "°N" },
@@ -521,7 +521,7 @@
     {
       id: "moist",
       title: "水汽与地形",
-      hint: "水汽偏低时，各系统都很难下出大雨。地形增幅作用在南岭、武夷、云贵东坡和雅安一带。",
+      hint: "水汽调低，整张图变干。地形只在迎风坡把已有的雨加重。",
       items: [
         { key: "moisture", label: "水汽", min: 0, max: 100, step: 1, unit: "" },
         { key: "topo", label: "地形增幅", min: 0, max: 100, step: 1, unit: "" }
@@ -530,7 +530,7 @@
     {
       id: "clock",
       title: "起始时刻",
-      hint: "只影响日变化落在哪些小时，以及季节背景水汽。不是某一年的真实天气。",
+      hint: "决定午后对流和夜间急流落在哪些小时，不是某一年的真实天气。",
       items: [
         { key: "month", label: "月份", min: 3, max: 10, step: 1, unit: "月" },
         { key: "day", label: "日期", min: 1, max: 28, step: 1, unit: "日" },
@@ -564,30 +564,37 @@
   }
 
   function frontLatAt(lon, p, field) {
-    const wave = Math.sin((lon - p.coldCenter) * 0.48 - field.t * 0.11) * (0.16 + p.coldIntensity / 380);
+    const wave = Math.sin((lon - p.coldCenter) * 0.42 - field.t * 0.2) * (0.32 + p.coldIntensity / 240);
     return field.frontLat + wave;
   }
 
   function meiyuLatAt(lon, p, field) {
-    const wave = Math.sin((lon - 112) * 0.62 - field.t * 0.16) * (0.18 + p.meiyuIntensity / 420);
+    const wave = Math.sin((lon - 110) * 0.5 - field.t * 0.24) * (0.38 + p.meiyuIntensity / 260);
     let bow = 0;
     const vortices = field.vortices;
     for (let i = 0; i < vortices.length; i++) {
       const vx = vortices[i];
-      bow += Math.exp(-0.5 * Math.pow((lon - vx.lon) / 2.3, 2)) * 0.55 * vx.w * (p.vortexIntensity / 100);
+      bow += Math.exp(-0.5 * Math.pow((lon - vx.lon) / 2.1, 2)) * 0.7 * vx.w * (p.vortexIntensity / 100);
     }
     return field.meiyuLat + wave - bow;
   }
 
   function shearLatAt(lon, p, field) {
-    return field.shearLat + Math.sin((lon - 108) * 0.7 - field.t * 0.13) * 0.2;
+    return field.shearLat + Math.sin((lon - 108) * 0.85 - field.t * 0.22) * (0.28 + p.shearIntensity / 420);
+  }
+
+  function troughHalfLat(p) {
+    return 2.5 + (p.troughDepth / 100) * 5.5;
   }
 
   function troughAxisLon(lat, p, field) {
-    const half = 3 + (p.troughDepth / 100) * 6.2;
-    if (Math.abs(lat - 27) > half) return null;
+    const half = troughHalfLat(p);
+    const x = (lat - 26.2) / half;
+    if (Math.abs(x) > 1.05) return null;
     const tilt = clamp(p.troughTilt, -40, 40) * Math.PI / 180;
-    return field.troughLon + Math.tan(tilt) * (lat - 27);
+    const linear = Math.tan(tilt) * (lat - 26.2);
+    const bow = -2.5 * (1 - x * x);
+    return field.troughLon + linear + bow * (0.65 + p.troughDepth / 180);
   }
 
   function coldFootprint(lon, p) {
@@ -599,9 +606,9 @@
   const STH = { r: 0, nx: 0, ny: 0, cx: 0, cy: 0, semiLon: 0, semiLat: 0, suppress: 0, strength: 0 };
   function sthMetrics(lon, lat, p, field) {
     const strength = p.sthStrength / 100;
-    const semiLon = 12.2 + strength * 2.4;
-    const semiLat = 5.15 + strength * 1.25;
-    const cx = field.sthWest + semiLon;
+    const semiLon = 7.2 + strength * 2.6;
+    const semiLat = 3.35 + strength * 1.15;
+    const cx = field.sthWest + semiLon * 0.84;
     const cy = field.sthLat;
     const nx = (lon - cx) / semiLon;
     const ny = (lat - cy) / semiLat;
@@ -613,16 +620,16 @@
     STH.cy = cy;
     STH.semiLon = semiLon;
     STH.semiLat = semiLat;
-    STH.suppress = smoothstep(1.04, 0.55, r) * strength;
+    STH.suppress = smoothstep(1.05, 0.7, r) * Math.pow(strength, 0.8);
     STH.strength = strength;
     return STH;
   }
 
   function jetGeometry(p, field) {
-    const noseLon = clamp(109.5 + (p.meiyuLat - 25) * 0.55 + (120 - field.sthWest) * 0.08, 106, 121);
-    const noseLat = meiyuLatAt(noseLon, p, field) - 0.85;
-    const tailLon = noseLon - 8.2;
-    const tailLat = Math.min(noseLat - 5.8, 21.4);
+    const noseLon = clamp(111.2 + (field.sthWest - 116) * 0.32 + Math.sin(field.t / 11) * 1.15, 105, 123);
+    const noseLat = meiyuLatAt(noseLon, p, field) - 0.62;
+    const tailLon = noseLon - 9.6;
+    const tailLat = Math.min(noseLat - 6.4, 20.6);
     const ctrlLon = (tailLon + noseLon) / 2 - 1.1;
     const ctrlLat = (tailLat + noseLat) / 2 - 0.35;
     const samples = [];
@@ -658,73 +665,120 @@
     return NEAR;
   }
 
-  function cellField(lon, lat, t) {
-    const x = (lon - t * 0.05) * 1.25;
-    const y = (lat - t * 0.02) * 1.25;
-    const ix = Math.floor(x);
-    const iy = Math.floor(y);
-    const h1 = hash(ix, iy, 1);
-    const h2 = hash(ix, iy, 2);
-    const dx = x - (ix + 0.18 + h1 * 0.64);
-    const dy = y - (iy + 0.18 + h2 * 0.64);
-    const blob = Math.exp(-(dx * dx + dy * dy) * 3.4);
-    const amp = hash(ix, iy, 3);
-    const h3 = hash(ix + 3, iy - 2, 4);
-    const dx2 = x - (ix + 0.5 + h3);
-    const dy2 = y - (iy - 0.2 + hash(ix, iy, 5));
-    const blob2 = Math.exp(-(dx2 * dx2 + dy2 * dy2) * 2.6) * (h3 > 0.55 ? h3 : 0.2);
-    return clamp(blob * (0.25 + 0.75 * amp) + blob2 * 0.65, 0, 1);
+  function beads(x) {
+    const s = Math.sin(x);
+    return s > 0 ? Math.pow(s, 1.5) : 0;
   }
 
-  function prepare(params, tHours) {
+  function cellField(lon, lat, t, spawn, salt) {
+    const x = (lon - t * 0.22) * 0.92;
+    const y = (lat - t * 0.015) * 0.92;
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const h = hash(ix, iy, 7 + (salt || 0));
+    if (h < spawn) return 0;
+    const dx = x - (ix + 0.5);
+    const dy = y - (iy + 0.5);
+    return Math.exp(-(dx * dx + dy * dy) * 9) * (0.55 + 0.45 * hash(ix, iy, 8 + (salt || 0)));
+  }
+
+  function spot(lon, lat, salt) {
+    const x = lon * 0.62;
+    const y = lat * 0.62;
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const fx = x - ix;
+    const fy = y - iy;
+    const u = fx * fx * (3 - 2 * fx);
+    const v = fy * fy * (3 - 2 * fy);
+    const s00 = hash(ix, iy, salt);
+    const s10 = hash(ix + 1, iy, salt);
+    const s01 = hash(ix, iy + 1, salt);
+    const s11 = hash(ix + 1, iy + 1, salt);
+    return s00 * (1 - u) * (1 - v) + s10 * u * (1 - v) + s01 * (1 - u) * v + s11 * u * v;
+  }
+
+  function realization(seed) {
+    let a = (seed || 1) >>> 0;
+    function rnd() {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    }
+    function span(w) { return (rnd() * 2 - 1) * w; }
+    return {
+      seed: seed || 1,
+      meiyuLat: span(0.55),
+      frontLat: span(0.4),
+      shearLat: span(0.4),
+      troughLon: span(0.85),
+      sthWest: span(0.45),
+      sthLat: span(0.3),
+      vortexLon: span(0.55),
+      vortexLat: span(0.35),
+      width: 0.86 + rnd() * 0.28,
+      bead: rnd() * Math.PI * 2,
+      bead2: rnd() * Math.PI * 2,
+      cell: (rnd() * 900) | 0,
+      noise: 20 + ((rnd() * 4000) | 0),
+      vortexPhase: rnd() * 0.45,
+      meiyu: 0.76 + rnd() * 0.48,
+      cold: 0.76 + rnd() * 0.48,
+      trough: 0.74 + rnd() * 0.52,
+      shear: 0.76 + rnd() * 0.48,
+      vortex: 0.74 + rnd() * 0.52,
+      llj: 0.76 + rnd() * 0.48,
+      conv: 0.7 + rnd() * 0.6,
+      topo: 0.8 + rnd() * 0.4,
+      edge: 0.76 + rnd() * 0.48
+    };
+  }
+
+  function prepare(params, tHours, seed) {
     const p = params && params._n ? params : normalize(params);
     const t = Math.max(0, tHours || 0);
+    const j = realization(seed == null ? 1 : seed);
     const day = t / 24;
     const strength = p.sthStrength / 100;
-    const sthWest = p.sthWest + Math.sin(day * 1.25) * (0.65 + strength * 1.45);
-    const sthLat = p.sthRidge + Math.sin(day * 0.82 + 0.4) * (0.28 + strength * 0.4);
-    const surge = smoothstep(0, 40, t);
-    const frontLat = Math.max(18.6, p.coldSouth - (p.coldIntensity / 100) * 4.0 * surge);
+    const sthWest = p.sthWest + j.sthWest + Math.sin(t / 14) * (1.35 + strength * 2.15);
+    const sthLat = p.sthRidge + j.sthLat + Math.sin(t / 18 + 0.5) * (0.55 + strength * 0.9);
+    const surge = clamp(t / 30, 0, 1);
+    const frontLat = Math.max(18.2, p.coldSouth + j.frontLat - (p.coldIntensity / 100) * 8.2 * surge);
 
-    const speed = 4.0 + (p.troughIntensity / 100) * 5.2;
-    const barrier = p.sthWest - 1.2;
-    let troughLon;
-    if (p.sthStrength > 32 && p.troughLon < barrier) {
-      const tHit = (barrier - p.troughLon) / speed;
-      if (day <= tHit) troughLon = p.troughLon + speed * day;
-      else troughLon = barrier + speed * (1 - 0.7 * strength) * (day - tHit);
-    } else if (p.sthStrength > 32) {
-      troughLon = p.troughLon + speed * (1 - 0.7 * strength) * day;
-    } else {
-      troughLon = p.troughLon + speed * day;
-    }
-    const covered = clamp((troughLon - (sthWest - 4)) / 8, 0, 1) * strength;
-    const troughAmp = p.troughIntensity * (0.8 + 0.2 * Math.sin(day * 2.3)) * (1 - 0.8 * covered);
+    const gap = (p.sthWest + 1.5) - p.troughLon;
+    const closing = smoothstep(12, 1.2, gap) * strength;
+    const speed = (3.6 + (p.troughIntensity / 100) * 7.4) * (1 - 0.48 * closing);
+    const troughLon = p.troughLon + j.troughLon + speed * day;
+    const covered = smoothstep(7, 0, troughLon - (sthWest - 1.5)) * strength;
+    const troughAmp = p.troughIntensity * j.trough * (0.7 + 0.3 * Math.sin(day * 2.5 + j.bead)) * (1 - 0.72 * covered);
 
-    const meiyuLat = p.meiyuLat + Math.sin(day * 1.55) * 0.26;
-    const shearLat = p.shearLat + Math.sin(day * 1.85 + 0.5) * 0.18;
+    const meiyuLat = p.meiyuLat + j.meiyuLat + Math.sin(day * 1.65) * 0.9 - surge * (p.coldIntensity / 100) * 1.35;
+    const shearLat = p.shearLat + j.shearLat + Math.sin(day * 1.85 + 0.4) * 0.75 - surge * (p.coldIntensity / 100) * 0.95;
 
-    const cycle = 36;
-    const phase = (t % cycle) / cycle;
-    const run = 5.0 + (p.troughIntensity / 100) * 3.0 + (p.llj / 100) * 1.6;
-    const mainW = phase < 0.68 ? 1 : Math.cos(((phase - 0.68) / 0.32) * Math.PI / 2);
-    const regen = clamp((phase - 0.55) / 0.45, 0, 1);
+    const cycle = 42;
+    const phase = ((t / cycle) + j.vortexPhase) % 1;
+    const run = 6.5 + (p.vortexIntensity / 100) * 5.5 + (p.llj / 100) * 2;
+    const mainW = phase < 0.7
+      ? 0.42 + 0.58 * Math.sin((phase / 0.7) * Math.PI)
+      : Math.cos(((phase - 0.7) / 0.3) * Math.PI / 2);
+    const regen = clamp((phase - 0.62) / 0.38, 0, 1);
     const vortices = [
-      { lon: p.vortexLon + phase * run, lat: Math.min(33.2, p.vortexLat + phase * 1.25), w: mainW }
+      { lon: p.vortexLon + j.vortexLon + phase * run, lat: Math.min(33.6, p.vortexLat + j.vortexLat + phase * 2.6), w: Math.max(0, mainW) }
     ];
-    if (regen > 0.05 && p.vortexIntensity > 8) {
-      vortices.push({ lon: p.vortexLon + regen * 0.55, lat: p.vortexLat, w: regen });
+    if (regen > 0.08 && p.vortexIntensity > 8) {
+      vortices.push({ lon: p.vortexLon + j.vortexLon * 0.3 + regen * 0.35, lat: p.vortexLat + 0.15, w: regen * 0.8 });
     }
 
     const hour = ((p.startHour + t) % 24 + 24) % 24;
     const amp = p.diurnalAmp / 100;
-    const gConv = Math.exp(-((hour - 16) * (hour - 16)) / (2 * 3.05 * 3.05));
-    const diurnalConv = (1 - amp) * 0.58 + amp * gConv;
+    const gConv = Math.exp(-((hour - 16) * (hour - 16)) / (2 * 2.3 * 2.3));
+    const diurnalConv = (1 - amp) * 0.22 + amp * gConv;
     let dh = hour - 3;
     if (dh > 12) dh -= 24;
     if (dh < -12) dh += 24;
-    const gJet = Math.exp(-(dh * dh) / (2 * 2.7 * 2.7));
-    const nocturnal = 0.4 + 0.6 * gJet;
+    const gJet = Math.exp(-(dh * dh) / (2 * 2.45 * 2.45));
+    const nocturnal = 0.25 + 0.75 * gJet;
 
     const field = {
       t: t,
@@ -739,7 +793,8 @@
       vortices: vortices,
       diurnalConv: diurnalConv,
       nocturnal: nocturnal,
-      season: seasonFactor(p.month)
+      season: seasonFactor(p.month),
+      j: j
     };
     const jet = jetGeometry(p, field);
     field.jetSamples = jet.samples;
@@ -798,9 +853,16 @@
     const axis = troughAxisLon(lat, p, field);
     if (axis != null) {
       const ahead = lon - axis;
-      const lift = Math.exp(-0.5 * Math.pow((ahead - 1.6) / 2.2, 2)) * (field.troughAmp / 100);
-      u += lift * 3.5;
-      v += lift * 2.2;
+      const ampT = field.troughAmp / 100;
+      if (ahead >= 0) {
+        const lift = Math.exp(-0.5 * Math.pow((ahead - 1.7) / 1.8, 2)) * ampT;
+        u += lift * 5.2;
+        v += lift * 4.4;
+      } else {
+        const behind = Math.exp(-0.5 * Math.pow(ahead / 1.5, 2)) * ampT;
+        u += behind * 4.2;
+        v -= behind * 5.4;
+      }
     }
 
     return { u: u, v: v, speed: Math.hypot(u, v) };
@@ -854,40 +916,43 @@
     const meiyuLine = meiyuLatAt(lon, p, field);
     const shearLine = shearLatAt(lon, p, field);
 
-    const width = 0.95 + (p.meiyuWidth / 100) * 1.25;
+    const j = field.j || realization(1);
+    const width = (0.36 + (p.meiyuWidth / 100) * 0.4) * j.width;
     const meiyuDelta = lat - meiyuLine;
-    const meiyuScale = meiyuDelta >= 0 ? width * 0.7 : width * 1.22;
-    const meiyuBand = Math.exp(-0.5 * Math.pow(meiyuDelta / meiyuScale, 2));
-    const meiyuZonal = smoothstep(105.5, 110.2, lon) * smoothstep(125, 121.4, lon);
-    const core = 0.55 + 0.45 * Math.pow(Math.max(0, Math.sin((lon - 104) * 0.78 - field.t * 0.2)), 1.05);
-    const feed = 0.22 + 0.4 * (p.monsoon / 100) + 0.38 * (p.llj / 100);
-    parts.meiyu = meiyuBand * meiyuZonal * core * (p.meiyuIntensity / 100) * feed * moist * 22;
+    const meiyuBand = Math.exp(-0.5 * Math.pow(meiyuDelta / width, 2));
+    const meiyuZonal = smoothstep(106.2, 109.4, lon) * smoothstep(124.5, 121.2, lon);
+    const meiyuCores = 0.45 + 0.55 * beads((lon - 102) * 1.05 - field.t * 0.42 + j.bead);
+    const feed = 0.34 + 0.34 * (p.monsoon / 100) + 0.32 * (p.llj / 100);
+    parts.meiyu = meiyuBand * meiyuZonal * meiyuCores * (p.meiyuIntensity / 100) * feed * moist * j.meiyu * 30;
 
     const dFront = front - lat;
-    const coldBand = Math.exp(-0.5 * Math.pow((dFront - 0.7) / 1.12, 2));
-    const coldCore = 0.62 + 0.38 * Math.pow(Math.max(0, Math.sin((lon - p.coldCenter) * 0.66 - field.t * 0.15)), 1.15);
-    parts.cold = coldBand * foot * coldCore * (p.coldIntensity / 100) * moist * 17;
+    const coldBand = Math.exp(-0.5 * Math.pow((dFront - 0.38) / (0.42 * j.width), 2));
+    const coldCores = 0.42 + 0.58 * beads((lon - p.coldCenter) * 0.95 - field.t * 0.33 + j.bead2);
+    parts.cold = coldBand * foot * coldCores * (p.coldIntensity / 100) * moist * j.cold * 22;
 
-    const merger = Math.exp(-0.5 * Math.pow((front - meiyuLine) / 1.35, 2));
-    const mergerBoost = 1 + 0.55 * merger * (p.coldIntensity / 100) * (p.meiyuIntensity / 100);
+    const merger = Math.exp(-0.5 * Math.pow((front - meiyuLine) / 0.85, 2));
+    const mergerBoost = 1 + 0.45 * merger * (p.coldIntensity / 100) * (p.meiyuIntensity / 100);
     parts.meiyu *= mergerBoost;
-    parts.cold *= 1 + 0.35 * merger * (p.meiyuIntensity / 100);
+    parts.cold *= 1 + 0.28 * merger * (p.meiyuIntensity / 100);
 
-    const retBand = Math.exp(-0.5 * Math.pow((lat - (front + 1.25)) / 0.95, 2));
-    const retEast = smoothstep(110.5, 114.5, lon) * smoothstep(123.5, 120.5, lon);
-    parts.returnFlow = retBand * retEast * foot * (p.coldIntensity / 100) * moist * 6.2;
+    const retBand = Math.exp(-0.5 * Math.pow((lat - (front + 0.85)) / 0.42, 2));
+    const retEast = smoothstep(112, 115.5, lon) * smoothstep(122.5, 120.2, lon);
+    parts.returnFlow = retBand * retEast * foot * (p.coldIntensity / 100) * moist * 7;
 
     const axis = troughAxisLon(lat, p, field);
     if (axis != null) {
       const ahead = lon - axis;
-      const band = Math.exp(-0.5 * Math.pow((ahead - 3.1) / 2.45, 2));
-      const edgeFade = 1 - smoothstep(0.55, 1, Math.abs(lat - 27) / (3 + p.troughDepth / 100 * 6.2));
-      parts.trough = band * edgeFade * (field.troughAmp / 100) * moist * (0.42 + 0.58 * p.monsoon / 100) * 15;
+      const sigma = ahead >= 0 ? 0.95 : 0.48;
+      const band = Math.exp(-0.5 * Math.pow((ahead - 1.7) / sigma, 2));
+      const edgeFade = 1 - smoothstep(0.62, 1.02, Math.abs(lat - 26.2) / troughHalfLat(p));
+      const cores = 0.48 + 0.52 * beads((lat - 22) * 1.35 - field.t * 0.18 + j.bead);
+      parts.trough = band * edgeFade * cores * (field.troughAmp / 100) * moist * (0.3 + 0.7 * p.monsoon / 100) * 20;
     }
 
-    const shearBand = Math.exp(-0.5 * Math.pow((lat - shearLine) / 0.46, 2));
-    const shearZonal = smoothstep(102, 106.5, lon) * smoothstep(123, 118.5, lon);
-    parts.shear = shearBand * shearZonal * (p.shearIntensity / 100) * moist * (0.48 + 0.52 * p.monsoon / 100) * 11;
+    const shearBand = Math.exp(-0.5 * Math.pow((lat - shearLine) / 0.24, 2));
+    const shearZonal = smoothstep(103.5, 106.8, lon) * smoothstep(122, 118.6, lon);
+    const shearCores = 0.4 + 0.6 * beads((lon - 100) * 1.2 - field.t * 0.36 + j.bead2);
+    parts.shear = shearBand * shearZonal * shearCores * (p.shearIntensity / 100) * moist * j.shear * (0.4 + 0.6 * p.monsoon / 100) * 16;
 
     for (let i = 0; i < field.vortices.length; i++) {
       const vx = field.vortices[i];
@@ -895,60 +960,80 @@
       const dx = (lon - vx.lon) * 111 * cos;
       const dy = (lat - vx.lat) * 111;
       const r = Math.hypot(dx, dy);
-      const sigma = 145 + p.vortexIntensity * 0.55;
+      const sigma = 95 + p.vortexIntensity * 0.35;
       const coreV = Math.exp(-0.5 * Math.pow(r / sigma, 2));
-      const se = clamp(0.62 + 0.38 * ((dx - dy) / (r + 80)), 0.45, 1);
+      const se = clamp(0.28 + 0.72 * Math.max(0, (dx * 0.75 - dy * 0.35) / (r + 40)), 0, 1);
       const coupleAxis = troughAxisLon(vx.lat, p, field);
-      const couple = coupleAxis == null ? 0 : Math.exp(-0.5 * Math.pow((vx.lon - coupleAxis) / 4.2, 2));
-      parts.vortex += coreV * se * vx.w * (p.vortexIntensity / 100) * moist * (30 + 8 * p.llj / 100) * (1 + 0.45 * couple * field.troughAmp / 100);
+      const couple = coupleAxis == null ? 0 : Math.exp(-0.5 * Math.pow((vx.lon - coupleAxis) / 3.2, 2));
+      parts.vortex += coreV * (0.35 + 0.65 * se) * vx.w * (p.vortexIntensity / 100) * moist * j.vortex * (22 + 6 * p.llj / 100) * (1 + 0.35 * couple * field.troughAmp / 100);
     }
 
     const jetHit = nearestOnPolyline(lon, lat, field.jetSamples);
     const jetDist = jetHit.distKm;
-    const jetAlong = Math.pow(jetHit.along, 1.35);
-    const jetAcross = Math.exp(-0.5 * Math.pow(jetDist / 115, 2));
-    parts.llj = jetAcross * jetAlong * (p.llj / 100) * moist * (4 + 20 * field.nocturnal) * (0.4 + 0.6 * p.monsoon / 100);
+    const jetAlong = jetHit.along;
+    const alongGate = smoothstep(0.12, 0.32, jetAlong) * smoothstep(1, 0.62, jetAlong);
+    const plumeBeads = 0.4 + 0.6 * beads((lon + lat) * 0.75 - field.t * 0.31 + j.bead);
+    const jetCore = Math.exp(-0.5 * Math.pow(jetDist / 72, 2)) * alongGate * plumeBeads;
+    const monRibbon = Math.exp(-0.5 * Math.pow(jetDist / 120, 2)) * alongGate * plumeBeads * (1 - 0.65 * p.llj / 100);
+    parts.llj = jetCore * (p.llj / 100) * moist * j.llj * (5 + 18 * field.nocturnal) * (0.35 + 0.65 * p.monsoon / 100);
+    parts.llj += monRibbon * (p.monsoon / 100) * moist * j.llj * 9;
 
-    const frontSouth = Math.min(meiyuLine, front);
-    const warmSector = smoothstep(frontSouth + 0.55, frontSouth - 1.5, lat) * smoothstep(17.2, 19.2, lat) * smoothstep(100, 104, lon);
-    const cells = cellField(lon, lat, field.t);
-    parts.conv = warmSector * (p.convIntensity / 100) * moist * field.diurnalConv * (5.2 + 24 * cells);
+    const warmSector = smoothstep(front + 0.15, front - 2.4, lat) * smoothstep(18.2, 20.8, lat) * smoothstep(101, 104.5, lon);
+    const spawn = 0.9 - 0.22 * (p.convIntensity / 100);
+    const cells = cellField(lon, lat, field.t, spawn, j.cell);
+    parts.conv = warmSector * cells * (p.convIntensity / 100) * moist * field.diurnalConv * j.conv * 32;
 
-    const post = smoothstep(front - 0.05, front + 1.2, lat) * clamp(p.coldIntensity / 72, 0, 1);
-    parts.meiyu *= 1 - 0.84 * post;
-    parts.conv *= 1 - 0.92 * post;
-    parts.llj *= 1 - 0.72 * post;
-    parts.shear *= 1 - 0.45 * post;
+    const post = smoothstep(front - 0.15, front + 0.85, lat) * clamp(p.coldIntensity / 55, 0, 1);
+    parts.meiyu *= 1 - 0.92 * post;
+    parts.conv *= 1 - 0.96 * post;
+    parts.llj *= 1 - 0.8 * post;
+    parts.shear *= 1 - 0.55 * post;
+    parts.trough *= 1 - 0.35 * post;
 
     let topo = 0;
-    const topoK = (p.topo / 100) * moist * (0.35 + 0.65 * p.monsoon / 100);
-    if (topoK > 0.01) {
+    const topoK = (p.topo / 100) * moist * (0.3 + 0.7 * p.monsoon / 100);
+    if (topoK > 0.02) {
       for (let i = 0; i < TOPO.length; i++) {
         const z = TOPO[i];
-        if (Math.abs(lon - z.lon) > z.sx * 3.2 || Math.abs(lat - z.lat) > z.sy * 3.2) continue;
-        topo += gaussian(lon, lat, z.lon, z.lat, z.sx, z.sy) * z.peak;
+        if (Math.abs(lon - z.lon) > z.sx * 2.4 || Math.abs(lat - z.lat) > z.sy * 2.4) continue;
+        const westSide = smoothstep(0.05, 0.9, (z.lon - lon) / (z.sx + 0.15));
+        const southSide = smoothstep(-0.15, 0.75, (z.lat - lat) / (z.sy + 0.15));
+        topo += gaussian(lon, lat, z.lon, z.lat, z.sx * 0.72, z.sy * 0.72) * z.peak * westSide * southSide;
       }
     }
-    const stall = Math.exp(-0.5 * Math.pow((front - 25.15) / 1.05, 2))
-      * gaussian(lon, lat, 112.2, 25.15, 2.4, 0.7)
-      * (p.coldIntensity / 100) * (p.topo / 100) * moist * 8;
-    const synoptic = parts.meiyu + parts.cold + parts.trough + parts.shear + parts.vortex + parts.llj + parts.conv * 0.45;
-    parts.topo = topo * topoK * (0.18 + 0.82 * clamp(synoptic / 8, 0, 1)) + stall;
+    const synoptic = parts.meiyu + parts.cold + parts.trough + parts.shear + parts.vortex + parts.llj + parts.conv;
+    parts.topo = topo * topoK * j.topo * clamp(synoptic / 6, 0, 1);
+    if (Math.abs(front - 25.1) < 0.9) {
+      parts.topo += gaussian(lon, lat, 112.2, 25.05, 0.85, 0.32) * (p.coldIntensity / 100) * (p.topo / 100) * moist * 12;
+    }
 
-    const ring = Math.exp(-0.5 * Math.pow((sthR - 1.0) / 0.13, 2));
-    const nw = clamp(0.25 + 0.75 * clamp(-sthNx * 0.65 + sthNy * 0.9, 0, 1), 0, 1);
-    parts.sthEdge = ring * nw * sthStr * moist * (0.45 + 0.55 * p.monsoon / 100) * 11;
+    const ring = Math.exp(-0.5 * Math.pow((sthR - 1.02) / 0.065, 2));
+    const nw = smoothstep(0.02, 0.72, -sthNx * 0.1 + sthNy);
+    parts.sthEdge = ring * nw * sthStr * moist * j.edge * (0.4 + 0.6 * p.monsoon / 100) * 16;
 
     const s = suppress;
-    parts.meiyu *= 1 - 0.9 * s;
-    parts.cold *= 1 - 0.72 * s;
-    parts.returnFlow *= 1 - 0.35 * s;
-    parts.trough *= 1 - 0.78 * s;
-    parts.shear *= 1 - 0.8 * s;
-    parts.vortex *= 1 - 0.5 * s;
-    parts.llj *= 1 - 0.84 * s;
-    parts.conv *= 1 - 0.95 * s;
-    parts.topo *= 1 - 0.8 * s;
+    const kill = Math.min(0.98, s);
+    parts.meiyu *= 1 - kill;
+    parts.cold *= 1 - 0.9 * kill;
+    parts.returnFlow *= 1 - 0.45 * kill;
+    parts.trough *= 1 - 0.92 * kill;
+    parts.shear *= 1 - 0.92 * kill;
+    parts.vortex *= 1 - 0.75 * kill;
+    parts.llj *= 1 - 0.94 * kill;
+    parts.conv *= 1 - 0.98 * kill;
+    parts.topo *= 1 - 0.9 * kill;
+    parts.sthEdge *= 1 - 0.35 * kill;
+    const local = 0.82 + 0.36 * spot(lon + j.bead, lat, j.noise);
+    parts.meiyu *= local;
+    parts.cold *= local;
+    parts.returnFlow *= local;
+    parts.trough *= local;
+    parts.shear *= local;
+    parts.vortex *= local;
+    parts.llj *= local;
+    parts.conv *= local;
+    parts.topo *= local;
+    parts.sthEdge *= local;
 
     let sum = 0;
     for (const k in parts) sum += parts[k];
@@ -1013,7 +1098,7 @@
   }
 
   function color(v) {
-    if (!(v > 0.08)) return [0, 0, 0, 0];
+    if (!(v > 0.85)) return [0, 0, 0, 0];
     let i = 1;
     while (i < STOPS.length && STOPS[i].v < v) i++;
     if (i >= STOPS.length) return STOPS[STOPS.length - 1].c.slice();
@@ -1037,13 +1122,13 @@
     return dirs[idx] + "风 " + spd.toFixed(0) + " m/s";
   }
 
-  function series(params, lon, lat, duration, step) {
+  function series(params, lon, lat, duration, step, seed) {
     const dt = step || 1;
     const out = [];
     const end = Math.max(0, duration || 0);
     const p = normalize(params);
     for (let t = 0; t <= end + 1e-6; t += dt) {
-      const field = prepare(p, t);
+      const field = prepare(p, t, seed);
       const r = rain(lon, lat, p, field, { wind: false });
       out.push({ t: Math.round(t * 10) / 10, mm: r.total, dominant: r.dominant });
     }
@@ -1075,28 +1160,45 @@
     const meiyu = p.meiyuIntensity > 2 ? lineByLon(103.5, 123.2, 0.4, function (lon) { return meiyuLatAt(lon, p, field); }) : [];
     const shear = p.shearIntensity > 2 ? lineByLon(103, 122.4, 0.45, function (lon) { return shearLatAt(lon, p, field); }) : [];
     const trough = [];
+    const troughContours = [];
     if (p.troughIntensity > 2) {
-      const halfLat = 3 + (p.troughDepth / 100) * 6.2;
-      for (let lat = 27 - halfLat; lat <= 27 + halfLat + 1e-6; lat += 0.35) {
+      const halfLat = troughHalfLat(p);
+      for (let lat = 26.2 - halfLat; lat <= 26.2 + halfLat + 1e-6; lat += 0.28) {
         const lon = troughAxisLon(lat, p, field);
         if (lon != null) trough.push([lon, lat]);
       }
+      [-5.2, -2.6, 2.6, 5.2].forEach(function (off) {
+        const line = [];
+        for (let lat = 19.5; lat <= 34; lat += 0.4) {
+          const axis = troughAxisLon(lat, p, field);
+          const anchor = axis == null ? field.troughLon + (lat - 26.2) * 0.04 : axis;
+          const pinch = axis == null ? 0.22 : 1;
+          line.push([anchor + off * (0.28 + 0.72 * pinch), lat]);
+        }
+        troughContours.push(line);
+      });
     }
     const sth = sthMetrics(field.sthWest, field.sthLat, p, field);
-    const sth588 = p.sthStrength > 4 ? ellipse(sth.cx, sth.cy, sth.semiLon, sth.semiLat, 90) : [];
-    const sth592 = p.sthStrength > 62 ? ellipse(sth.cx, sth.cy, sth.semiLon * 0.62, sth.semiLat * 0.62, 72) : [];
+    const sthCx = sth.cx;
+    const sthCy = sth.cy;
+    const sthA = sth.semiLon;
+    const sthB = sth.semiLat;
+    const sth588 = p.sthStrength > 4 ? ellipse(sthCx, sthCy, sthA, sthB, 96) : [];
+    const sth592 = p.sthStrength > 58 ? ellipse(sthCx, sthCy, sthA * 0.58, sthB * 0.58, 72) : [];
     return {
       cold: cold,
       meiyu: meiyu,
       shear: shear,
       trough: trough,
+      troughContours: troughContours,
       sth588: sth588,
       sth592: sth592,
-      sthLabel: p.sthStrength > 4 ? [field.sthWest, field.sthLat] : null,
+      sthCenter: p.sthStrength > 4 ? [sthCx, sthCy] : null,
+      sthWest: p.sthStrength > 4 ? [field.sthWest, field.sthLat] : null,
       jet: field.jetSamples.map(function (s) { return [s[0], s[1]]; }),
-      vortices: field.vortices.filter(function (v) { return v.w > 0.2 && p.vortexIntensity > 3; }),
+      vortices: field.vortices.filter(function (v) { return v.w > 0.18 && p.vortexIntensity > 3; }),
       qinhuai: QINHUAI,
-      topo: TOPO.map(function (z) { return { name: z.name, lon: z.lon, lat: z.lat, rx: z.sx, ry: z.sy }; })
+      topo: TOPO.map(function (z) { return { name: z.name, lon: z.lon, lat: z.lat, rx: z.sx * 0.72, ry: z.sy * 0.72 }; })
     };
   }
 
