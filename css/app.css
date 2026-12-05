@@ -225,7 +225,8 @@ button.ghost {
   position: absolute; left: 12px; bottom: 132px;
   width: 168px; padding: 10px 10px 8px;
 }
-.legend-title { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; color: var(--brass-2); margin-bottom: 6px; }
+.legend-title { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; color: var(--brass-2); margin-bottom: 2px; }
+.legend-note { margin: 0 0 6px; color: var(--dim); font-size: 11px; line-height: 1.35; }
 .legend-title span { color: var(--dim); font-size: 11px; }
 .legend-body { display: flex; gap: 8px; height: 168px; }
 #legendBar { width: 14px; height: 168px; border-radius: 7px; }

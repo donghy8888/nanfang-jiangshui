@@ -1,4 +1,4 @@
-/* Idealized southern-China rainfall model.
+/* Idealized rainfall model for southern China and all of North China.
    Parametric weather systems, not a numerical forecast and not typhoon rain.
    Rain rates are millimeters per hour.
 */
@@ -13,6 +13,9 @@
     ["trough", "南支槽"],
     ["shear", "切变线"],
     ["vortex", "西南低涡"],
+    ["ncBand", "华北雨带"],
+    ["mongo", "蒙古气旋"],
+    ["coldVortex", "冷涡"],
     ["llj", "低空急流"],
     ["conv", "对流"],
     ["topo", "地形"],
@@ -33,7 +36,8 @@
     { v: 46, c: [226, 68, 42, 242] },
     { v: 60, c: [176, 24, 72, 248] },
     { v: 80, c: [168, 72, 214, 252] },
-    { v: 100, c: [248, 244, 255, 255] }
+    { v: 100, c: [255, 150, 214, 255] },
+    { v: 130, c: [255, 252, 255, 255] }
   ];
 
   const TOPO = [
@@ -47,7 +51,12 @@
     { name: "大巴山", lon: 107.4, lat: 32.15, sx: 1.7, sy: 0.42, peak: 5 },
     { name: "大别山", lon: 115.9, lat: 31.25, sx: 1.05, sy: 0.5, peak: 5 },
     { name: "五指山", lon: 109.55, lat: 18.95, sx: 0.38, sy: 0.32, peak: 4 },
-    { name: "哀牢山", lon: 102.0, lat: 23.9, sx: 0.85, sy: 1.15, peak: 6 }
+    { name: "哀牢山", lon: 102.0, lat: 23.9, sx: 0.85, sy: 1.15, peak: 6 },
+    { name: "太行山", lon: 113.7, lat: 38.0, sx: 0.55, sy: 2.5, peak: 12, side: "east" },
+    { name: "燕山", lon: 117.4, lat: 40.55, sx: 1.7, sy: 0.42, peak: 8, side: "south" },
+    { name: "黄土高原", lon: 111.4, lat: 37.1, sx: 1.7, sy: 1.25, peak: 6, side: "east" },
+    { name: "阴山", lon: 110.2, lat: 41.25, sx: 2.4, sy: 0.38, peak: 7, side: "south" },
+    { name: "大兴安岭", lon: 121.8, lat: 48.6, sx: 0.7, sy: 2.6, peak: 6, side: "east" }
   ];
 
   const QINHUAI = [
@@ -187,31 +196,32 @@
     cold: {
       id: "cold",
       label: "冷空气南下",
-      blurb: "冷锋从江淮一路压到南岭，锋面雨带随之南移，锋后转干。",
+      view: "all",
+      blurb: "冷锋从内蒙古中东部和冀北起步，锋面雨带随时间南压，锋后转干，强冷空气可以一直推到华南。",
       duration: 72,
-      sthStrength: 48,
-      sthWest: 124,
-      sthRidge: 18.5,
-      coldIntensity: 92,
-      coldSouth: 25.4,
-      coldSize: 88,
-      coldCenter: 111,
-      troughIntensity: 34,
-      troughLon: 99,
+      sthStrength: 42,
+      sthWest: 126,
+      sthRidge: 22,
+      coldIntensity: 94,
+      coldSouth: 47.2,
+      coldSize: 90,
+      coldCenter: 116,
+      troughIntensity: 10,
+      troughLon: 98,
       troughTilt: -12,
-      troughDepth: 60,
-      convIntensity: 18,
-      diurnalAmp: 40,
-      meiyuIntensity: 28,
-      meiyuLat: 26.2,
-      meiyuWidth: 42,
-      monsoon: 48,
-      llj: 36,
-      shearIntensity: 32,
-      shearLat: 26,
-      vortexIntensity: 18,
+      troughDepth: 40,
+      convIntensity: 16,
+      diurnalAmp: 36,
+      meiyuIntensity: 6,
+      meiyuLat: 30,
+      meiyuWidth: 36,
+      monsoon: 42,
+      llj: 28,
+      shearIntensity: 14,
+      shearLat: 40,
+      vortexIntensity: 8,
       vortexLon: 106,
-      vortexLat: 29.2,
+      vortexLat: 29,
       moisture: 74,
       topo: 70,
       month: 4,
@@ -421,6 +431,135 @@
       month: 9,
       day: 12,
       startHour: 8
+    },
+    huabei: {
+      id: "huabei",
+      label: "华北雨季",
+      view: "north",
+      blurb: "副高脊线北抬，雨带移到华北平原，低空急流指向太行山东侧。",
+      duration: 72,
+      sthStrength: 78,
+      sthWest: 114,
+      sthRidge: 32,
+      coldIntensity: 28,
+      coldSouth: 42,
+      coldSize: 70,
+      coldCenter: 116,
+      troughIntensity: 12,
+      troughLon: 96,
+      troughTilt: -10,
+      troughDepth: 40,
+      convIntensity: 55,
+      diurnalAmp: 70,
+      meiyuIntensity: 18,
+      meiyuLat: 30,
+      meiyuWidth: 40,
+      monsoon: 72,
+      llj: 78,
+      shearIntensity: 64,
+      shearLat: 38.5,
+      vortexIntensity: 18,
+      vortexLon: 106,
+      vortexLat: 29,
+      ncBand: 88,
+      ncLat: 38.6,
+      mongo: 22,
+      mongoLon: 108,
+      mongoLat: 44,
+      coldVortex: 36,
+      cvLon: 116,
+      cvLat: 41,
+      moisture: 86,
+      topo: 74,
+      month: 7,
+      day: 20,
+      startHour: 14
+    },
+    mongo: {
+      id: "mongo",
+      label: "蒙古气旋",
+      view: "north",
+      blurb: "气旋在蒙古高原生成后向东南移动，冷锋扫过华北，雨在气旋东南侧。",
+      duration: 72,
+      sthStrength: 36,
+      sthWest: 128,
+      sthRidge: 27,
+      coldIntensity: 72,
+      coldSouth: 44,
+      coldSize: 80,
+      coldCenter: 112,
+      troughIntensity: 8,
+      troughLon: 96,
+      troughTilt: -8,
+      troughDepth: 30,
+      convIntensity: 30,
+      diurnalAmp: 40,
+      meiyuIntensity: 8,
+      meiyuLat: 30,
+      meiyuWidth: 36,
+      monsoon: 48,
+      llj: 42,
+      shearIntensity: 40,
+      shearLat: 40,
+      vortexIntensity: 10,
+      vortexLon: 105,
+      vortexLat: 29,
+      ncBand: 36,
+      ncLat: 39,
+      mongo: 92,
+      mongoLon: 106,
+      mongoLat: 46.5,
+      coldVortex: 12,
+      cvLon: 118,
+      cvLat: 42,
+      moisture: 70,
+      topo: 58,
+      month: 5,
+      day: 8,
+      startHour: 8
+    },
+    coldLow: {
+      id: "coldLow",
+      label: "华北冷涡",
+      view: "north",
+      blurb: "冷涡盘踞华北上空，午后对流成团，雨核分散，水汽足时可以很强。",
+      duration: 60,
+      sthStrength: 28,
+      sthWest: 130,
+      sthRidge: 26,
+      coldIntensity: 22,
+      coldSouth: 43,
+      coldSize: 60,
+      coldCenter: 116,
+      troughIntensity: 6,
+      troughLon: 98,
+      troughTilt: -6,
+      troughDepth: 24,
+      convIntensity: 92,
+      diurnalAmp: 88,
+      meiyuIntensity: 6,
+      meiyuLat: 30,
+      meiyuWidth: 30,
+      monsoon: 40,
+      llj: 55,
+      shearIntensity: 48,
+      shearLat: 39.5,
+      vortexIntensity: 8,
+      vortexLon: 105,
+      vortexLat: 29,
+      ncBand: 30,
+      ncLat: 39,
+      mongo: 16,
+      mongoLon: 110,
+      mongoLat: 45,
+      coldVortex: 94,
+      cvLon: 115.5,
+      cvLat: 40.5,
+      moisture: 92,
+      topo: 66,
+      month: 6,
+      day: 18,
+      startHour: 8
     }
   };
 
@@ -433,13 +572,14 @@
     "monsoon", "llj",
     "shearIntensity", "shearLat",
     "vortexIntensity", "vortexLon", "vortexLat",
+    "ncBand", "ncLat", "mongo", "mongoLon", "mongoLat", "coldVortex", "cvLon", "cvLat",
     "moisture", "topo",
     "month", "day", "startHour"
   ];
 
   function physicsOf(preset) {
     const out = {};
-    PARAM_KEYS.forEach(function (k) { out[k] = preset[k]; });
+    PARAM_KEYS.forEach(function (k) { out[k] = preset[k] != null ? preset[k] : 0; });
     return out;
   }
 
@@ -453,16 +593,16 @@
       items: [
         { key: "sthStrength", label: "强度", min: 0, max: 100, step: 1, unit: "" },
         { key: "sthWest", label: "西脊点", min: 100, max: 132, step: 0.5, unit: "°E" },
-        { key: "sthRidge", label: "脊线纬度", min: 16, max: 32, step: 0.5, unit: "°N" }
+        { key: "sthRidge", label: "脊线纬度", min: 16, max: 40, step: 0.5, unit: "°N" }
       ]
     },
     {
       id: "cold",
       title: "冷空气",
-      hint: "南界是开始时的锋面位置。强度越大，按下开始后冷锋越往南推，锋后转干。",
+      hint: "这是开始时锋面所在的纬度。位置越北，雨带越从北边起步；强度越大，之后越往南压，锋后变干。",
       items: [
         { key: "coldIntensity", label: "强度", min: 0, max: 100, step: 1, unit: "" },
-        { key: "coldSouth", label: "初始南界", min: 22, max: 34, step: 0.5, unit: "°N" },
+        { key: "coldSouth", label: "初始南界", min: 22, max: 48, step: 0.5, unit: "°N" },
         { key: "coldSize", label: "东西范围", min: 10, max: 100, step: 1, unit: "" },
         { key: "coldCenter", label: "路径中心", min: 100, max: 122, step: 0.5, unit: "°E" }
       ]
@@ -512,10 +652,25 @@
       hint: "切变是细长雨带。低涡是一块逗号状雨区，按下开始后向东北移动。",
       items: [
         { key: "shearIntensity", label: "切变强度", min: 0, max: 100, step: 1, unit: "" },
-        { key: "shearLat", label: "切变纬度", min: 23, max: 33.5, step: 0.5, unit: "°N" },
+        { key: "shearLat", label: "切变纬度", min: 23, max: 46, step: 0.5, unit: "°N" },
         { key: "vortexIntensity", label: "低涡强度", min: 0, max: 100, step: 1, unit: "" },
         { key: "vortexLon", label: "低涡经度", min: 100, max: 116, step: 0.5, unit: "°E" },
         { key: "vortexLat", label: "低涡纬度", min: 26, max: 32.5, step: 0.5, unit: "°N" }
+      ]
+    },
+    {
+      id: "north",
+      title: "华北与蒙古气旋",
+      hint: "雨带纬度北抬就是华北雨季。蒙古气旋向东南走，冷涡在午后甩出分散雨核。",
+      items: [
+        { key: "ncBand", label: "华北雨带", min: 0, max: 100, step: 1, unit: "" },
+        { key: "ncLat", label: "雨带纬度", min: 34, max: 46, step: 0.5, unit: "°N" },
+        { key: "mongo", label: "蒙古气旋", min: 0, max: 100, step: 1, unit: "" },
+        { key: "mongoLon", label: "气旋经度", min: 100, max: 122, step: 0.5, unit: "°E" },
+        { key: "mongoLat", label: "气旋纬度", min: 38, max: 50, step: 0.5, unit: "°N" },
+        { key: "coldVortex", label: "冷涡强度", min: 0, max: 100, step: 1, unit: "" },
+        { key: "cvLon", label: "冷涡经度", min: 108, max: 126, step: 0.5, unit: "°E" },
+        { key: "cvLat", label: "冷涡纬度", min: 36, max: 50, step: 0.5, unit: "°N" }
       ]
     },
     {
@@ -770,8 +925,9 @@
     const strength = p.sthStrength / 100;
     const sthWest = p.sthWest + j.sthWest + Math.sin(t / 14) * (1.35 + strength * 2.15);
     const sthLat = p.sthRidge + j.sthLat + Math.sin(t / 18 + 0.5) * (0.55 + strength * 0.9);
-    const surge = clamp(t / 30, 0, 1);
-    const frontLat = Math.max(18.2, p.coldSouth + j.frontLat - (p.coldIntensity / 100) * 8.2 * surge);
+    const surge = smoothstep(0, 58, t);
+    const southward = (p.coldIntensity / 100) * Math.max(8, p.coldSouth - 22);
+    const frontLat = Math.max(20.2, p.coldSouth + j.frontLat - southward * surge);
 
     const gap = (p.sthWest + 1.5) - p.troughLon;
     const closing = smoothstep(12, 1.2, gap) * strength;
@@ -782,6 +938,7 @@
 
     const meiyuLat = p.meiyuLat + j.meiyuLat + Math.sin(day * 1.65) * 0.9 - surge * (p.coldIntensity / 100) * 1.35;
     const shearLat = p.shearLat + j.shearLat + Math.sin(day * 1.85 + 0.4) * 0.75 - surge * (p.coldIntensity / 100) * 0.95;
+    const ncLat = p.ncLat + j.meiyuLat * 0.6 + Math.sin(day * 1.4) * 0.55 - surge * (p.coldIntensity / 100) * 1.15;
 
     const cycle = 42;
     const phase = ((t / cycle) + j.vortexPhase) % 1;
@@ -809,16 +966,36 @@
     const gJet = Math.exp(-(dh * dh) / (2 * 2.45 * 2.45));
     const nocturnal = 0.25 + 0.75 * gJet;
 
+    const mPhase = ((t / 40) + j.vortexPhase * 0.4) % 1;
+    const mRun = 4.5 + (p.mongo / 100) * 7;
+    const mW = (mPhase < 0.7
+      ? 0.45 + 0.55 * Math.sin((mPhase / 0.7) * Math.PI)
+      : Math.cos(((mPhase - 0.7) / 0.3) * Math.PI / 2)) * fadeW;
+    const mongo = {
+      lon: p.mongoLon + j.vortexLon * 0.4 + mPhase * mRun,
+      lat: Math.max(36.5, p.mongoLat + j.vortexLat * 0.4 - mPhase * 2.4),
+      w: Math.max(0, mW)
+    };
+    const coldVortex = {
+      lon: p.cvLon + j.troughLon * 0.25 + (t / 30) * (2.2 + p.coldVortex / 90),
+      lat: Math.max(35, p.cvLat - (t / 42) * 1.4),
+      w: fadeW * (0.55 + 0.45 * diurnalConv)
+    };
+
     const field = {
       t: t,
       hour: hour,
       sthWest: sthWest,
       sthLat: sthLat,
       frontLat: frontLat,
+      coldSurge: surge,
       troughLon: troughLon,
       troughAmp: troughAmp,
       meiyuLat: meiyuLat,
       shearLat: shearLat,
+      ncLat: ncLat,
+      mongo: mongo,
+      coldVortex: coldVortex,
       vortices: vortices,
       diurnalConv: diurnalConv,
       nocturnal: nocturnal * (0.45 + 0.55 * lived.life),
@@ -829,10 +1006,35 @@
       j: j
     };
     const jet = jetGeometry(p, field);
-    field.jetSamples = jet.samples;
+    const northJet = ncJetGeometry(p, field);
+    field.jetSamples = jet.samples.concat(northJet.samples);
+    field.southJet = jet.samples;
+    field.ncJet = northJet.samples;
     field.jetNose = [jet.noseLon, jet.noseLat];
     field.jetTail = [jet.tailLon, jet.tailLat];
     return field;
+  }
+
+  function ncJetGeometry(p, field) {
+    if (p.ncBand < 6 && p.llj < 20) return { samples: [] };
+    if (p.ncBand < 6) return { samples: [] };
+    const noseLon = clamp(112 + (field.sthWest - 116) * 0.15 + Math.sin(field.t / 13) * 0.8, 110, 122);
+    const noseLat = field.ncLat - 0.45;
+    const tailLon = noseLon - 7.2;
+    const tailLat = noseLat - 3.6;
+    const ctrlLon = (tailLon + noseLon) / 2 - 0.6;
+    const ctrlLat = (tailLat + noseLat) / 2 - 0.2;
+    const samples = [];
+    for (let i = 0; i <= 8; i++) {
+      const u = i / 8;
+      const omt = 1 - u;
+      samples.push([
+        omt * omt * tailLon + 2 * omt * u * ctrlLon + u * u * noseLon,
+        omt * omt * tailLat + 2 * omt * u * ctrlLat + u * u * noseLat,
+        u
+      ]);
+    }
+    return { samples: samples };
   }
 
   function windAt(lon, lat, params, field) {
@@ -881,6 +1083,18 @@
       u += (-dy / r) * mag;
       v += (dx / r) * mag;
     }
+    [field.mongo, field.coldVortex].forEach(function (vx, idx) {
+      if (!vx) return;
+      const scale = idx === 0 ? p.mongo : p.coldVortex;
+      if (scale < 4) return;
+      const cos = Math.cos(lat * Math.PI / 180);
+      const dx = (lon - vx.lon) * 111 * cos;
+      const dy = (lat - vx.lat) * 111;
+      const r = Math.hypot(dx, dy) + 40;
+      const mag = (scale / 100) * vx.w * 14 * Math.exp(-Math.pow(r / 280, 2));
+      u += (-dy / r) * mag;
+      v += (dx / r) * mag;
+    });
 
     const axis = troughAxisLon(lat, p, field);
     if (axis != null) {
@@ -903,7 +1117,7 @@
   function emptyParts() {
     return {
       meiyu: 0, cold: 0, returnFlow: 0, trough: 0, shear: 0,
-      vortex: 0, llj: 0, conv: 0, topo: 0, sthEdge: 0
+      vortex: 0, ncBand: 0, mongo: 0, coldVortex: 0, llj: 0, conv: 0, topo: 0, sthEdge: 0
     };
   }
   const POOL_PARTS = emptyParts();
@@ -911,8 +1125,9 @@
   const GRID_OUT = { total: 0, dominant: "none", suppress: 0, flux: 0, windU: 0, windV: 0, windS: 0 };
 
   function compress(total) {
-    if (total <= 46) return total;
-    return 46 + 38 * (1 - Math.exp(-(total - 46) / 42));
+    if (total <= 55) return total;
+    const x = total - 55;
+    return 55 + 80 * (1 - Math.exp(-x / 48));
   }
 
   function rain(lon, lat, params, field, opts) {
@@ -921,9 +1136,10 @@
     const parts = pooled ? POOL_PARTS : emptyParts();
     if (pooled) {
       parts.meiyu = 0; parts.cold = 0; parts.returnFlow = 0; parts.trough = 0; parts.shear = 0;
-      parts.vortex = 0; parts.llj = 0; parts.conv = 0; parts.topo = 0; parts.sthEdge = 0;
+      parts.vortex = 0; parts.ncBand = 0; parts.mongo = 0; parts.coldVortex = 0;
+      parts.llj = 0; parts.conv = 0; parts.topo = 0; parts.sthEdge = 0;
     }
-    if (lat < 16.2 || lat > 36.2 || lon < 96 || lon > 126.5) {
+    if (lat < 16.2 || lat > 54.2 || lon < 96 || lon > 128) {
       if (pooled) {
         opts.out.total = 0;
         opts.out.dominant = "none";
@@ -960,7 +1176,8 @@
     const dFront = front - lat;
     const coldBand = Math.exp(-0.5 * Math.pow((dFront - 0.38) / (0.42 * j.width), 2));
     const coldCores = 0.2 + 0.8 * beads((lon - p.coldCenter) * 0.95 - field.t * 0.33 + j.bead2);
-    parts.cold = coldBand * foot * coldCores * (p.coldIntensity / 100) * moist * j.cold * 22;
+    const coldPush = 0.4 + 0.6 * (p.coldIntensity / 100);
+    parts.cold = coldBand * foot * coldCores * coldPush * (p.coldIntensity / 100) * moist * j.cold * 34;
 
     const merger = Math.exp(-0.5 * Math.pow((front - meiyuLine) / 0.85, 2));
     const mergerBoost = 1 + 0.45 * merger * (p.coldIntensity / 100) * (p.meiyuIntensity / 100);
@@ -1015,6 +1232,34 @@
     const cells = cellField(lon, lat, field.t, spawn, j.cell);
     parts.conv = warmSector * cells * (p.convIntensity / 100) * moist * field.diurnalConv * j.conv * 32;
 
+    const ncLine = field.ncLat + Math.sin((lon - 114) * 0.48 - field.t * 0.22) * 0.32;
+    const ncWidth = 0.36 + (p.ncBand / 100) * 0.28;
+    const ncGauss = Math.exp(-0.5 * Math.pow((lat - ncLine) / ncWidth, 2));
+    const ncZonal = smoothstep(108.5, 111.2, lon) * smoothstep(125, 121.2, lon);
+    const ncCores = 0.18 + 0.82 * beads((lon - 110) * 1.15 - field.t * 0.38 + j.bead);
+    parts.ncBand = ncGauss * ncZonal * ncCores * (p.ncBand / 100) * (0.35 + 0.65 * p.monsoon / 100) * moist * 30;
+
+    const mx = field.mongo;
+    if (mx && p.mongo > 3) {
+      const cosM = Math.cos(lat * Math.PI / 180);
+      const dx = (lon - mx.lon) * 111 * cosM;
+      const dy = (lat - mx.lat) * 111;
+      const r = Math.hypot(dx, dy);
+      const disk = Math.exp(-0.5 * Math.pow(r / 190, 2));
+      const se = clamp(0.22 + 0.78 * Math.max(0, (dx * 0.85 - dy * 0.15) / (r + 50)), 0, 1);
+      parts.mongo = disk * (0.3 + 0.7 * se) * mx.w * (p.mongo / 100) * moist * 32;
+    }
+    const cv = field.coldVortex;
+    if (cv && p.coldVortex > 3) {
+      const cosC = Math.cos(lat * Math.PI / 180);
+      const dx = (lon - cv.lon) * 111 * cosC;
+      const dy = (lat - cv.lat) * 111;
+      const r = Math.hypot(dx, dy);
+      const near = Math.exp(-0.5 * Math.pow(r / 240, 2));
+      const cellsV = cellField(lon, lat, field.t, 0.7 - 0.18 * (p.coldVortex / 100), j.cell + 11);
+      parts.coldVortex = near * (0.15 + 0.85 * cellsV) * cv.w * (p.coldVortex / 100) * moist * j.conv * 36;
+    }
+
     const post = smoothstep(front - 0.15, front + 0.85, lat) * clamp(p.coldIntensity / 55, 0, 1);
     parts.meiyu *= 1 - 0.92 * post;
     parts.conv *= 1 - 0.96 * post;
@@ -1028,9 +1273,11 @@
       for (let i = 0; i < TOPO.length; i++) {
         const z = TOPO[i];
         if (Math.abs(lon - z.lon) > z.sx * 2.4 || Math.abs(lat - z.lat) > z.sy * 2.4) continue;
-        const westSide = smoothstep(0.05, 0.9, (z.lon - lon) / (z.sx + 0.15));
-        const southSide = smoothstep(-0.15, 0.75, (z.lat - lat) / (z.sy + 0.15));
-        topo += gaussian(lon, lat, z.lon, z.lat, z.sx * 0.72, z.sy * 0.72) * z.peak * westSide * southSide;
+        const along = z.side === "east"
+          ? smoothstep(0.05, 0.85, (lon - z.lon) / (z.sx + 0.15))
+          : smoothstep(0.05, 0.9, (z.lon - lon) / (z.sx + 0.15)) * smoothstep(-0.15, 0.75, (z.lat - lat) / (z.sy + 0.15));
+        const southOnly = z.side === "south" ? smoothstep(-0.1, 0.8, (z.lat - lat) / (z.sy + 0.15)) : along;
+        topo += gaussian(lon, lat, z.lon, z.lat, z.sx * 0.72, z.sy * 0.72) * z.peak * (z.side === "south" ? southOnly : along);
       }
     }
     const synoptic = parts.meiyu + parts.cold + parts.trough + parts.shear + parts.vortex + parts.llj + parts.conv;
@@ -1055,11 +1302,20 @@
     parts.conv *= 1 - 0.98 * kill;
     parts.topo *= 1 - 0.9 * kill;
     parts.sthEdge *= 1 - 0.35 * kill;
+    let envelope = 0;
+    for (const k in parts) envelope += parts[k];
     const echo = radarEcho(lon, lat, field.t, j.noise, field.fragment || 0);
     const lifeK = field.life == null ? 1 : field.life;
     const tex = echo * lifeK;
+    const bright = smoothstep(0.95, 1.5, echo);
+    const stacked = smoothstep(12, 30, envelope);
+    const juicy = smoothstep(0.9, 1, p.moisture / 100);
+    const burst = bright * stacked * juicy * lifeK * (55 + 85 * bright);
     parts.meiyu *= tex;
     parts.cold *= tex;
+    const marching = 1 - smoothstep(0.82, 1, field.coldSurge || 0);
+    const coldKeep = Math.max(lifeK, marching * 0.92);
+    if (lifeK > 0.02) parts.cold *= coldKeep / lifeK;
     parts.returnFlow *= tex;
     parts.trough *= tex;
     parts.shear *= tex;
@@ -1068,6 +1324,14 @@
     parts.conv *= tex;
     parts.topo *= tex;
     parts.sthEdge *= tex;
+    if (burst > 0.5) {
+      let host = "conv";
+      let hostV = -1;
+      for (const k in parts) {
+        if (parts[k] > hostV) { hostV = parts[k]; host = k; }
+      }
+      parts[host] += burst;
+    }
 
     let sum = 0;
     for (const k in parts) sum += parts[k];
@@ -1128,7 +1392,8 @@
     if (mm < 16) return "大雨";
     if (mm < 30) return "暴雨";
     if (mm < 50) return "大暴雨";
-    return "特大暴雨";
+    if (mm < 100) return "特大暴雨";
+    return "极端短时强降水";
   }
 
   function color(v) {
@@ -1188,9 +1453,12 @@
   function geometry(params, field) {
     const p = normalize(params);
     const half = 4.2 + (p.coldSize / 100) * 13.5;
-    const lon0 = clamp(p.coldCenter - half, 98, 124);
-    const lon1 = clamp(p.coldCenter + half, 98, 124);
-    const cold = p.coldIntensity > 2 ? lineByLon(lon0, lon1, 0.45, function (lon) { return frontLatAt(lon, p, field); }) : [];
+    const lon0 = clamp(p.coldCenter - half, 98, 126);
+    const lon1 = clamp(p.coldCenter + half, 98, 126);
+    const cold = p.coldIntensity > 2 ? lineByLon(lon0, lon1, 0.55, function (lon) { return frontLatAt(lon, p, field); }) : [];
+    const ncBand = p.ncBand > 2 ? lineByLon(109, 123.5, 0.45, function (lon) {
+      return field.ncLat + Math.sin((lon - 114) * 0.48 - field.t * 0.22) * 0.32;
+    }) : [];
     const meiyu = p.meiyuIntensity > 2 ? lineByLon(103.5, 123.2, 0.4, function (lon) { return meiyuLatAt(lon, p, field); }) : [];
     const shear = p.shearIntensity > 2 ? lineByLon(103, 122.4, 0.45, function (lon) { return shearLatAt(lon, p, field); }) : [];
     const trough = [];
@@ -1221,6 +1489,9 @@
     const sth592 = p.sthStrength > 58 ? ellipse(sthCx, sthCy, sthA * 0.58, sthB * 0.58, 72) : [];
     return {
       cold: cold,
+      ncBand: ncBand,
+      mongo: p.mongo > 4 ? field.mongo : null,
+      coldVortex: p.coldVortex > 4 ? field.coldVortex : null,
       meiyu: meiyu,
       shear: shear,
       trough: trough,
@@ -1229,7 +1500,8 @@
       sth592: sth592,
       sthCenter: p.sthStrength > 4 ? [sthCx, sthCy] : null,
       sthWest: p.sthStrength > 4 ? [field.sthWest, field.sthLat] : null,
-      jet: field.jetSamples.map(function (s) { return [s[0], s[1]]; }),
+      jet: (field.southJet || field.jetSamples).map(function (s) { return [s[0], s[1]]; }),
+      ncJet: (field.ncJet || []).map(function (s) { return [s[0], s[1]]; }),
       vortices: field.vortices.filter(function (v) { return v.w > 0.18 && p.vortexIntensity > 3; }),
       qinhuai: QINHUAI,
       topo: TOPO.map(function (z) { return { name: z.name, lon: z.lon, lat: z.lat, rx: z.sx * 0.72, ry: z.sy * 0.72 }; })
@@ -1298,6 +1570,12 @@
       headline = "南支槽前的西南气流正在组织降水，槽线目前约在 " + field.troughLon.toFixed(1) + "°E。";
     } else if (topKey === "vortex") {
       headline = "西南低涡附近雨强最大，强中心偏向低涡的东侧和南侧。";
+    } else if (topKey === "ncBand") {
+      headline = "华北雨带是主角，强降水集中在副高北侧和低空急流出口。";
+    } else if (topKey === "mongo") {
+      headline = "蒙古气旋东南侧雨强最大，冷锋正带着雨区向偏南方向移动。";
+    } else if (topKey === "coldVortex") {
+      headline = "冷涡周围是分散的对流雨核，午后更强，不是一整片均匀的雨。";
     } else if (topKey === "conv") {
       headline = "暖区对流占优，雨团呈块状分布，午后会比清晨更强。";
     } else if (topKey === "llj") {

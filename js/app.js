@@ -38,7 +38,7 @@
       klass: "base-dark"
     }
   ];
-  const RIVER_LABELS = { "长江": 1, "珠江": 1, "西江": 1, "金沙江": 1, "洞庭湖": 1, "鄱阳湖": 1, "太湖": 1, "滇池": 1 };
+  const RIVER_LABELS = { "长江": 1, "珠江": 1, "西江": 1, "金沙江": 1, "洞庭湖": 1, "鄱阳湖": 1, "太湖": 1, "滇池": 1, "黄河": 1, "海拉尔河": 1, "西辽河": 1, "呼伦湖": 1 };
   const ISO_CASES = {
     1: [[3, 0]], 2: [[0, 1]], 3: [[3, 1]], 4: [[1, 2]],
     5: [[3, 0], [1, 2]], 6: [[0, 2]], 7: [[3, 2]], 8: [[2, 3]],
@@ -253,7 +253,23 @@
     state.chartDirty = true;
     syncAllControls();
     updateChrome();
+    if (preset.view) showView(preset.view);
     paintScene();
+  }
+
+  const VIEWS = {
+    south: [[16.8, 97.0], [35.3, 131.2]],
+    north: [[34.2, 97.2], [53.6, 126.8]],
+    all: [[17.5, 97.0], [53.5, 127.2]]
+  };
+  function showView(id) {
+    const bounds = VIEWS[id] || VIEWS.south;
+    state.view = id;
+    map.fitBounds(bounds, { padding: [24, 24], animate: false });
+    document.querySelectorAll("#views button").forEach(function (btn) {
+      btn.classList.toggle("on", btn.dataset.view === id);
+    });
+    state.dirty = true;
   }
 
   function buildLayers() {
@@ -273,6 +289,19 @@
         paintScene();
       });
       host.appendChild(btn);
+    });
+    const views = document.getElementById("views");
+    [["south", "南方"], ["north", "华北"], ["all", "全境"]].forEach(function (pair) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = pair[1];
+      btn.dataset.view = pair[0];
+      btn.className = pair[0] === "south" ? "on" : "";
+      btn.addEventListener("click", function () {
+        showView(pair[0]);
+        paintScene();
+      });
+      views.appendChild(btn);
     });
     const bases = document.getElementById("basemap");
     BASEMAPS.forEach(function (base) {
@@ -311,7 +340,7 @@
       "<h2 style='font-size:14px;margin:12px 0 0'>雨强靠前的城市</h2>" +
       "<ul class='rank' id='rank'></ul>" +
       "<p class='fine'>点城市或点地图空白处。底图需要联网；失败时仍可用省界和河流。</p>";
-    ["全部", "江淮", "江南", "华南", "西南"].forEach(function (name) {
+    ["全部", "华北", "内蒙古", "江淮", "江南", "华南", "西南"].forEach(function (name) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.textContent = name;
@@ -355,7 +384,7 @@
     const h = canvas.height;
     const img = ctx.createImageData(canvas.width, h);
     for (let y = 0; y < h; y++) {
-      const v = (1 - y / (h - 1)) * 80;
+      const v = (1 - y / (h - 1)) * 120;
       const c = M.color(v);
       for (let x = 0; x < canvas.width; x++) {
         const p = (y * canvas.width + x) * 4;
@@ -364,10 +393,10 @@
     }
     ctx.putImageData(img, 0, 0);
     const ticks = document.getElementById("legendTicks");
-    [0.5, 2, 5, 10, 20, 40, 60, 80].forEach(function (v) {
+    [2, 10, 30, 60, 100, 120].forEach(function (v) {
       const i = document.createElement("i");
       i.textContent = String(v);
-      i.style.bottom = (v / 80 * 100) + "%";
+      i.style.bottom = (v / 120 * 100) + "%";
       ticks.appendChild(i);
     });
   }
@@ -376,7 +405,7 @@
     zoomControl: false,
     minZoom: 4,
     maxZoom: 11,
-    maxBounds: [[12, 86], [40, 140]],
+    maxBounds: [[12, 90], [56, 140]],
     maxBoundsViscosity: 0.65,
     zoomSnap: 0.25,
     wheelPxPerZoomLevel: 90,
@@ -785,7 +814,7 @@
       ctx.stroke();
     }
   }
-  function drawVortexMark(ctx, v) {
+  function drawVortexMark(ctx, v, label) {
     ctx.beginPath();
     ctx.strokeStyle = "#c0392b";
     ctx.lineWidth = 1.8;
@@ -801,7 +830,7 @@
       else ctx.lineTo(s[0], s[1]);
     }
     ctx.stroke();
-    labelAt(ctx, v.lon, v.lat + 0.45, "低涡");
+    labelAt(ctx, v.lon, v.lat + 0.55, label || "低涡");
   }
 
   function drawSystems(ctx, p, field, west, south, east, north) {
@@ -856,10 +885,22 @@
       haloStroke(ctx, geo.cold, "#2f6fdb", 2.2);
       drawFrontSymbols(ctx, geo.cold, "cold");
       if (geo.cold.length) labelAt(ctx, geo.cold[Math.floor(geo.cold.length * 0.72)][0], geo.cold[Math.floor(geo.cold.length * 0.72)][1], "冷锋");
+      haloStroke(ctx, geo.ncBand, "#1d6a8a", 2.3);
+      if (geo.ncBand && geo.ncBand.length) {
+        const mid = geo.ncBand[Math.floor(geo.ncBand.length * 0.55)];
+        labelAt(ctx, mid[0], mid[1], "华北雨带");
+      }
       haloStroke(ctx, geo.meiyu, "#7a4ea3", 2.4);
       drawFrontSymbols(ctx, geo.meiyu, "stationary");
       if (geo.meiyu.length) labelAt(ctx, geo.meiyu[Math.floor(geo.meiyu.length * 0.62)][0], geo.meiyu[Math.floor(geo.meiyu.length * 0.62)][1], "梅雨锋");
-      geo.vortices.forEach(function (v) { drawVortexMark(ctx, v); });
+      geo.vortices.forEach(function (v) { drawVortexMark(ctx, v, "低涡"); });
+      if (geo.mongo) drawVortexMark(ctx, geo.mongo, "蒙古气旋");
+      if (geo.coldVortex) drawVortexMark(ctx, geo.coldVortex, "冷涡");
+    }
+    if (state.layers.systems && geo.ncJet && geo.ncJet.length > 2 && p.ncBand > 8) {
+      haloStroke(ctx, geo.ncJet, "#c47b2b", 1.4);
+      const tip = geo.ncJet[geo.ncJet.length - 1];
+      labelAt(ctx, tip[0], tip[1], "急流");
     }
     if (state.layers.systems && p.llj > 8 && geo.jet.length > 2) {
       haloStroke(ctx, geo.jet, "#d0893a", 1.2 + p.llj / 28);
@@ -931,7 +972,7 @@
     ctx.fillStyle = ctx.strokeStyle;
     for (let lat = Math.ceil(south / step) * step; lat < north; lat += step) {
       for (let lon = Math.ceil(west / step) * step; lon < east; lon += step) {
-        if (lat < 17 || lat > 35.2 || lon < 97 || lon > 124) continue;
+        if (lat < 17 || lat > 53.5 || lon < 97 || lon > 127) continue;
         const w = M.windAt(lon, lat, p, field);
         const s = toScreen(lon, lat);
         drawBarb(ctx, s[0], s[1], w.u, w.v);
@@ -989,10 +1030,10 @@
   }
 
   function drawIsolines(ctx, grid, cols, rows, west, south, east, north) {
-    [16, 30, 50].forEach(function (level) {
+    [16, 30, 50, 100].forEach(function (level) {
       ctx.beginPath();
-      ctx.lineWidth = level >= 50 ? 1.4 : 1;
-      ctx.strokeStyle = level >= 50 ? "rgba(90,20,20,.8)" : "rgba(40,40,40,.55)";
+      ctx.lineWidth = level >= 100 ? 1.6 : (level >= 50 ? 1.4 : 1);
+      ctx.strokeStyle = level >= 100 ? "rgba(255,236,250,.95)" : (level >= 50 ? "rgba(90,20,20,.8)" : "rgba(40,40,40,.55)");
       let count = 0;
       for (let j = 0; j < rows - 1; j++) {
         for (let i = 0; i < cols - 1; i++) {
@@ -1367,6 +1408,7 @@
       conv: field.diurnalConv > 0.55 ? "午后雨团" : "此刻偏弱",
       monsoon: field.nocturnal > 0.7 ? "夜间偏强" : "急流轴",
       shear: "低涡 " + field.vortices[0].lon.toFixed(0) + "°E",
+      north: "雨带 " + field.ncLat.toFixed(0) + "°N",
       moist: "水汽 " + Math.round(p.moisture),
       clock: M.seasonName(p.month)
     };
@@ -1400,7 +1442,7 @@
   setBasemap("terrain");
   addVectors();
   addCities();
-  map.fitBounds([[16.8, 97.0], [35.3, 131.2]], { padding: [24, 24], animate: false });
+  map.fitBounds(VIEWS.south, { padding: [24, 24], animate: false });
   syncZoomClass();
   state.dirty = true;
   requestAnimationFrame(frame);
