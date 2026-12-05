@@ -33,7 +33,8 @@
     { v: 46, c: [226, 68, 42, 242] },
     { v: 60, c: [176, 24, 72, 248] },
     { v: 80, c: [168, 72, 214, 252] },
-    { v: 100, c: [248, 244, 255, 255] }
+    { v: 100, c: [255, 150, 214, 255] },
+    { v: 130, c: [255, 252, 255, 255] }
   ];
 
   const TOPO = [
@@ -911,8 +912,9 @@
   const GRID_OUT = { total: 0, dominant: "none", suppress: 0, flux: 0, windU: 0, windV: 0, windS: 0 };
 
   function compress(total) {
-    if (total <= 46) return total;
-    return 46 + 38 * (1 - Math.exp(-(total - 46) / 42));
+    if (total <= 55) return total;
+    const x = total - 55;
+    return 55 + 80 * (1 - Math.exp(-x / 48));
   }
 
   function rain(lon, lat, params, field, opts) {
@@ -1055,9 +1057,15 @@
     parts.conv *= 1 - 0.98 * kill;
     parts.topo *= 1 - 0.9 * kill;
     parts.sthEdge *= 1 - 0.35 * kill;
+    let envelope = 0;
+    for (const k in parts) envelope += parts[k];
     const echo = radarEcho(lon, lat, field.t, j.noise, field.fragment || 0);
     const lifeK = field.life == null ? 1 : field.life;
     const tex = echo * lifeK;
+    const bright = smoothstep(0.95, 1.5, echo);
+    const stacked = smoothstep(12, 30, envelope);
+    const juicy = smoothstep(0.9, 1, p.moisture / 100);
+    const burst = bright * stacked * juicy * lifeK * (55 + 85 * bright);
     parts.meiyu *= tex;
     parts.cold *= tex;
     parts.returnFlow *= tex;
@@ -1068,6 +1076,14 @@
     parts.conv *= tex;
     parts.topo *= tex;
     parts.sthEdge *= tex;
+    if (burst > 0.5) {
+      let host = "conv";
+      let hostV = -1;
+      for (const k in parts) {
+        if (parts[k] > hostV) { hostV = parts[k]; host = k; }
+      }
+      parts[host] += burst;
+    }
 
     let sum = 0;
     for (const k in parts) sum += parts[k];
@@ -1128,7 +1144,8 @@
     if (mm < 16) return "大雨";
     if (mm < 30) return "暴雨";
     if (mm < 50) return "大暴雨";
-    return "特大暴雨";
+    if (mm < 100) return "特大暴雨";
+    return "极端短时强降水";
   }
 
   function color(v) {

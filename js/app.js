@@ -355,7 +355,7 @@
     const h = canvas.height;
     const img = ctx.createImageData(canvas.width, h);
     for (let y = 0; y < h; y++) {
-      const v = (1 - y / (h - 1)) * 80;
+      const v = (1 - y / (h - 1)) * 120;
       const c = M.color(v);
       for (let x = 0; x < canvas.width; x++) {
         const p = (y * canvas.width + x) * 4;
@@ -364,10 +364,10 @@
     }
     ctx.putImageData(img, 0, 0);
     const ticks = document.getElementById("legendTicks");
-    [0.5, 2, 5, 10, 20, 40, 60, 80].forEach(function (v) {
+    [2, 10, 30, 60, 100, 120].forEach(function (v) {
       const i = document.createElement("i");
       i.textContent = String(v);
-      i.style.bottom = (v / 80 * 100) + "%";
+      i.style.bottom = (v / 120 * 100) + "%";
       ticks.appendChild(i);
     });
   }
@@ -989,10 +989,10 @@
   }
 
   function drawIsolines(ctx, grid, cols, rows, west, south, east, north) {
-    [16, 30, 50].forEach(function (level) {
+    [16, 30, 50, 100].forEach(function (level) {
       ctx.beginPath();
-      ctx.lineWidth = level >= 50 ? 1.4 : 1;
-      ctx.strokeStyle = level >= 50 ? "rgba(90,20,20,.8)" : "rgba(40,40,40,.55)";
+      ctx.lineWidth = level >= 100 ? 1.6 : (level >= 50 ? 1.4 : 1);
+      ctx.strokeStyle = level >= 100 ? "rgba(255,236,250,.95)" : (level >= 50 ? "rgba(90,20,20,.8)" : "rgba(40,40,40,.55)");
       let count = 0;
       for (let j = 0; j < rows - 1; j++) {
         for (let i = 0; i < cols - 1; i++) {
