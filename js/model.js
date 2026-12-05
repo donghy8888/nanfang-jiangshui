@@ -196,31 +196,32 @@
     cold: {
       id: "cold",
       label: "冷空气南下",
-      blurb: "冷锋从江淮一路压到南岭，锋面雨带随之南移，锋后转干。",
+      view: "all",
+      blurb: "冷锋从内蒙古中东部和冀北起步，锋面雨带随时间南压，锋后转干，强冷空气可以一直推到华南。",
       duration: 72,
-      sthStrength: 48,
-      sthWest: 124,
-      sthRidge: 18.5,
-      coldIntensity: 92,
-      coldSouth: 25.4,
-      coldSize: 88,
-      coldCenter: 111,
-      troughIntensity: 34,
-      troughLon: 99,
+      sthStrength: 42,
+      sthWest: 126,
+      sthRidge: 22,
+      coldIntensity: 94,
+      coldSouth: 47.2,
+      coldSize: 90,
+      coldCenter: 116,
+      troughIntensity: 10,
+      troughLon: 98,
       troughTilt: -12,
-      troughDepth: 60,
-      convIntensity: 18,
-      diurnalAmp: 40,
-      meiyuIntensity: 28,
-      meiyuLat: 26.2,
-      meiyuWidth: 42,
-      monsoon: 48,
-      llj: 36,
-      shearIntensity: 32,
-      shearLat: 26,
-      vortexIntensity: 18,
+      troughDepth: 40,
+      convIntensity: 16,
+      diurnalAmp: 36,
+      meiyuIntensity: 6,
+      meiyuLat: 30,
+      meiyuWidth: 36,
+      monsoon: 42,
+      llj: 28,
+      shearIntensity: 14,
+      shearLat: 40,
+      vortexIntensity: 8,
       vortexLon: 106,
-      vortexLat: 29.2,
+      vortexLat: 29,
       moisture: 74,
       topo: 70,
       month: 4,
@@ -598,7 +599,7 @@
     {
       id: "cold",
       title: "冷空气",
-      hint: "南界是开始时的锋面位置，可以从内蒙古放到华南。强度越大，按下开始后冷锋越往南推。",
+      hint: "这是开始时锋面所在的纬度。位置越北，雨带越从北边起步；强度越大，之后越往南压，锋后变干。",
       items: [
         { key: "coldIntensity", label: "强度", min: 0, max: 100, step: 1, unit: "" },
         { key: "coldSouth", label: "初始南界", min: 22, max: 48, step: 0.5, unit: "°N" },
@@ -924,8 +925,9 @@
     const strength = p.sthStrength / 100;
     const sthWest = p.sthWest + j.sthWest + Math.sin(t / 14) * (1.35 + strength * 2.15);
     const sthLat = p.sthRidge + j.sthLat + Math.sin(t / 18 + 0.5) * (0.55 + strength * 0.9);
-    const surge = clamp(t / 30, 0, 1);
-    const frontLat = Math.max(18.2, p.coldSouth + j.frontLat - (p.coldIntensity / 100) * 8.2 * surge);
+    const surge = smoothstep(0, 58, t);
+    const southward = (p.coldIntensity / 100) * Math.max(8, p.coldSouth - 22);
+    const frontLat = Math.max(20.2, p.coldSouth + j.frontLat - southward * surge);
 
     const gap = (p.sthWest + 1.5) - p.troughLon;
     const closing = smoothstep(12, 1.2, gap) * strength;
@@ -986,6 +988,7 @@
       sthWest: sthWest,
       sthLat: sthLat,
       frontLat: frontLat,
+      coldSurge: surge,
       troughLon: troughLon,
       troughAmp: troughAmp,
       meiyuLat: meiyuLat,
@@ -1173,7 +1176,8 @@
     const dFront = front - lat;
     const coldBand = Math.exp(-0.5 * Math.pow((dFront - 0.38) / (0.42 * j.width), 2));
     const coldCores = 0.2 + 0.8 * beads((lon - p.coldCenter) * 0.95 - field.t * 0.33 + j.bead2);
-    parts.cold = coldBand * foot * coldCores * (p.coldIntensity / 100) * moist * j.cold * 22;
+    const coldPush = 0.4 + 0.6 * (p.coldIntensity / 100);
+    parts.cold = coldBand * foot * coldCores * coldPush * (p.coldIntensity / 100) * moist * j.cold * 34;
 
     const merger = Math.exp(-0.5 * Math.pow((front - meiyuLine) / 0.85, 2));
     const mergerBoost = 1 + 0.45 * merger * (p.coldIntensity / 100) * (p.meiyuIntensity / 100);
@@ -1309,6 +1313,9 @@
     const burst = bright * stacked * juicy * lifeK * (55 + 85 * bright);
     parts.meiyu *= tex;
     parts.cold *= tex;
+    const marching = 1 - smoothstep(0.82, 1, field.coldSurge || 0);
+    const coldKeep = Math.max(lifeK, marching * 0.92);
+    if (lifeK > 0.02) parts.cold *= coldKeep / lifeK;
     parts.returnFlow *= tex;
     parts.trough *= tex;
     parts.shear *= tex;
