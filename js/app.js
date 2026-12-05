@@ -13,9 +13,7 @@
   SOUTH_CITIES.forEach(function (city) { CITY_BY_ID[city.id] = city; });
 
   const LAYERS = [
-    ["rain", "降水"], ["iso", "等值线"], ["systems", "系统"], ["wind", "风矢"],
-    ["jet", "急流"], ["flux", "水汽"], ["topo", "地形区"], ["rivers", "河流"],
-    ["qinhuai", "秦淮线"], ["cities", "城市"]
+    ["rain", "降水"], ["systems", "系统"], ["wind", "风"], ["cities", "城市"]
   ];
   const BASEMAPS = [
     {
@@ -62,6 +60,8 @@
       rain: true, iso: true, systems: true, wind: true, jet: true,
       flux: false, topo: false, rivers: true, qinhuai: true, cities: true
     },
+    seed: 1,
+    run: 0,
     focus: { type: "city", id: "wuhan" },
     region: "全部",
     interacting: false,
@@ -117,7 +117,7 @@
   function buildControls() {
     const presets = document.createElement("div");
     presets.className = "group";
-    presets.innerHTML = "<h2>形势预设</h2><p class='hint'>点选一个典型配置，再细调下面的数值。预设会回到起始时刻。</p>";
+    presets.innerHTML = "<h2>形势</h2><p class='hint'>先选形势或拖动数值，地图立刻重画。按下开始模拟，才换一次新的演算并随时间演变。</p>";
     const row = document.createElement("div");
     row.className = "presets";
     row.id = "presets";
@@ -138,17 +138,25 @@
     M.CONTROLS.forEach(function (group) {
       const box = document.createElement("section");
       box.className = "group";
-      box.innerHTML = "<h2>" + group.title + "</h2><p class='hint'>" + group.hint + "</p>";
-      group.items.forEach(function (item) { box.appendChild(controlRow(item)); });
+      box.innerHTML =
+        "<button type='button' class='group-head' aria-expanded='false'>" +
+        "<span class='gt'><b>" + group.title + "</b><em data-status='" + group.id + "'></em></span>" +
+        "</button><div class='group-body'><p class='hint'>" + group.hint + "</p></div>";
+      const body = box.querySelector(".group-body");
+      group.items.forEach(function (item) { body.appendChild(controlRow(item)); });
       if (group.id === "clock") {
-        box.appendChild(controlRow({ key: "duration", label: "模拟时长", min: 24, max: 120, step: 6, unit: "小时", special: "duration" }));
+        body.appendChild(controlRow({ key: "duration", label: "模拟时长", min: 24, max: 120, step: 6, unit: "小时", special: "duration" }));
       }
+      box.querySelector(".group-head").addEventListener("click", function () {
+        const open = box.classList.toggle("open");
+        this.setAttribute("aria-expanded", open ? "true" : "false");
+      });
       ui.controls.appendChild(box);
     });
 
     const note = document.createElement("p");
     note.className = "fine";
-    note.textContent = "这是教学用的理想化模型，用来看系统怎么摆、雨带怎么走。它不是数值预报，也不包含台风降水。小时雨强的“暴雨”等称呼只是便于对照，不是业务上的 24 小时标准。";
+    note.textContent = "理想化教学模型，不是数值预报，不含台风。同一次演算里拖动数值，格局跟着变；再按开始模拟，会换一组雨核和城市雨量。";
     ui.controls.appendChild(note);
   }
 
@@ -177,9 +185,17 @@
       state.dirty = true;
       state.chartDirty = true;
       markCustom();
+      paintScene();
     }
     slider.addEventListener("pointerdown", function () { state.interacting = true; });
-    slider.addEventListener("pointerup", function () { state.interacting = false; state.chartDirty = true; });
+    function release() {
+      state.interacting = false;
+      state.chartDirty = true;
+      state.dirty = true;
+      paintScene();
+    }
+    slider.addEventListener("pointerup", release);
+    slider.addEventListener("touchend", release);
     slider.addEventListener("pointercancel", function () { state.interacting = false; });
     slider.addEventListener("input", function () {
       const pct = ((Number(slider.value) - item.min) / (item.max - item.min)) * 100;
@@ -234,6 +250,7 @@
     state.chartDirty = true;
     syncAllControls();
     updateChrome();
+    paintScene();
   }
 
   function buildLayers() {
@@ -250,6 +267,7 @@
         ui.mapEl.classList.toggle("hide-cities", !state.layers.cities);
         applyVectorVisibility();
         state.dirty = true;
+        paintScene();
       });
       host.appendChild(btn);
     });
@@ -286,10 +304,10 @@
       "<div class='region' id='regions'></div>" +
       "<div class='parts' id='parts'></div>" +
       "<canvas id='chart' width='320' height='148'></canvas>" +
-      "<p class='fine'>曲线是当前参数下、从起始时刻到模拟结束的小时雨强。竖线是正在看的时刻。</p>" +
+      "<p class='fine'>曲线是这一点在本次演算里的小时雨强，竖线是当前时刻。换一次演算，曲线会变。</p>" +
       "<h2 style='font-size:14px;margin:12px 0 0'>雨强靠前的城市</h2>" +
       "<ul class='rank' id='rank'></ul>" +
-      "<p class='fine'>点击地图空白处可探测任意地点。底图需要联网；若瓦片失败，会改用省界和河流的矢量底图。河流与省界已随页面保存，省界来自 DataV GeoAtlas 并做了简化，河流来自 Natural Earth。</p>";
+      "<p class='fine'>点城市或点地图空白处。底图需要联网；失败时仍可用省界和河流。</p>";
     ["全部", "江淮", "江南", "华南", "西南"].forEach(function (name) {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -497,28 +515,42 @@
     });
   }
 
-  const probeMarker = L.marker([30.6, 114.3], {
+  const probeMarker = L.marker([30.593, 114.305], {
     interactive: false,
     keyboard: false,
-    icon: L.divIcon({ className: "plain-icon", html: "<div class='probe'></div>", iconSize: [14, 14], iconAnchor: [7, 7] })
+    zIndexOffset: 800,
+    icon: L.divIcon({ className: "plain-icon", html: "<div class='probe'><i></i></div>", iconSize: [28, 28], iconAnchor: [14, 14] })
   });
 
+  function openReadout() {
+    if (window.innerWidth < 1240) {
+      document.getElementById("side").classList.add("open");
+      document.getElementById("dock").classList.remove("open");
+    }
+  }
   function selectCity(id, fly) {
     state.focus = { type: "city", id: id };
     state.chartDirty = true;
     state.dirty = true;
     const city = CITY_BY_ID[id];
     if (fly && city) map.flyTo([city.lat, city.lon], Math.max(map.getZoom(), 6.5), { duration: 0.7 });
-    if (window.innerWidth < 880) {
-      document.getElementById("side").classList.add("open");
-      document.getElementById("dock").classList.remove("open");
-    }
+    openReadout();
+    paintScene();
   }
 
   map.on("click", function (e) {
-    state.focus = { type: "point", lon: e.latlng.lng, lat: e.latlng.lat, name: "地图选点", prov: "任意地点", region: "" };
+    state.focus = {
+      type: "point",
+      lon: e.latlng.lng,
+      lat: e.latlng.lat,
+      name: "地图选点",
+      prov: "任意地点",
+      region: ""
+    };
     state.chartDirty = true;
     state.dirty = true;
+    openReadout();
+    paintScene();
   });
   map.on("zoomend", syncZoomClass);
   function syncZoomClass() {
@@ -603,8 +635,9 @@
       const west = bounds.getWest(), east = bounds.getEast();
       const south = bounds.getSouth(), north = bounds.getNorth();
       const coarse = state.interacting;
-      const cols = clamp(Math.round((east - west) / (coarse ? 0.55 : 0.36)), coarse ? 28 : 40, coarse ? 48 : 68);
-      const rows = clamp(Math.round((north - south) / (coarse ? 0.55 : 0.36)), coarse ? 22 : 32, coarse ? 36 : 52);
+      const step = coarse ? 0.5 : 0.3;
+      const cols = clamp(Math.round((east - west) / step), 32, coarse ? 52 : 86);
+      const rows = clamp(Math.round((north - south) / step), 24, coarse ? 40 : 66);
       const out = M.gridOut();
       const grid = new Float32Array(cols * rows);
       const flux = state.layers.flux ? new Float32Array(cols * rows) : null;
@@ -619,7 +652,6 @@
           if (r.total > max) { max = r.total; maxLon = lon; maxLat = lat; }
         }
       }
-      const smooth = blurGrid(grid, cols, rows);
       state.gridMax = { mm: Math.max(0, max), lon: maxLon, lat: maxLat };
       const stride = coarse ? 3 : 2;
       const ow = Math.max(2, Math.ceil(size.x / stride));
@@ -645,7 +677,7 @@
             R = 64; G = 138; B = 186;
           }
           if (state.layers.rain) {
-            const v = bilerp(smooth, cols, rows, gx, gy);
+            const v = bilerp(grid, cols, rows, gx, gy);
             const c = M.color(v);
             const aa = c[3] / 255;
             const ba = A / 255;
@@ -667,7 +699,7 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.imageSmoothingEnabled = true;
       ctx.drawImage(off, 0, 0, size.x, size.y);
-      if (state.layers.iso) drawIsolines(ctx, smooth, cols, rows, west, south, east, north);
+      if (state.layers.rain) drawIsolines(ctx, grid, cols, rows, west, south, east, north);
       drawSystems(ctx, p, field, west, south, east, north);
     });
   }
@@ -701,15 +733,72 @@
     ctx.setLineDash([]);
   }
   function ink() { return state.basemap === "dark" ? "#f4efe6" : "#1c1914"; }
-  function labelAt(ctx, lon, lat, text) {
+  function labelAt(ctx, lon, lat, text, opt) {
     const s = toScreen(lon, lat);
     if (s[0] < -40 || s[1] < -20 || s[0] > map.getSize().x + 40 || s[1] > map.getSize().y + 20) return;
-    ctx.font = "600 12px PingFang SC, WenQuanYi Micro Hei, Microsoft YaHei, sans-serif";
+    const size = (opt && opt.size) || 12;
+    const weight = (opt && opt.weight) || 600;
+    ctx.font = weight + " " + size + "px PingFang SC, WenQuanYi Micro Hei, Microsoft YaHei, sans-serif";
     ctx.lineWidth = 3;
     ctx.strokeStyle = state.basemap === "dark" ? "rgba(8,10,12,.8)" : "rgba(255,255,255,.92)";
     ctx.strokeText(text, s[0] + 6, s[1] - 6);
     ctx.fillStyle = ink();
     ctx.fillText(text, s[0] + 6, s[1] - 6);
+  }
+
+  function fillPath(ctx, points, color) {
+    if (!pathOf(ctx, points)) return;
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+  function chevrons(ctx, points, color) {
+    if (!points || points.length < 8) return;
+    ctx.fillStyle = color;
+    const every = Math.max(6, Math.floor(points.length / 9));
+    for (let i = every; i < points.length - 2; i += every) {
+      const a = toScreen(points[i][0], points[i][1]);
+      const b = toScreen(points[Math.max(0, i - 2)][0], points[Math.max(0, i - 2)][1]);
+      const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      ctx.beginPath();
+      ctx.moveTo(a[0] + Math.cos(ang) * 2, a[1] + Math.sin(ang) * 2);
+      ctx.lineTo(a[0] - Math.cos(ang - 0.5) * 10, a[1] - Math.sin(ang - 0.5) * 10);
+      ctx.lineTo(a[0] - Math.cos(ang + 0.5) * 10, a[1] - Math.sin(ang + 0.5) * 10);
+      ctx.fill();
+    }
+  }
+  function drawShearTicks(ctx, points) {
+    if (!points || points.length < 4) return;
+    ctx.strokeStyle = "#8a5a28";
+    ctx.lineWidth = 1.2;
+    for (let i = 2; i < points.length - 1; i += 3) {
+      const a = toScreen(points[i - 1][0], points[i - 1][1]);
+      const b = toScreen(points[i][0], points[i][1]);
+      const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      const px = -Math.sin(ang);
+      const py = Math.cos(ang);
+      ctx.beginPath();
+      ctx.moveTo(b[0] + px * 8, b[1] + py * 8);
+      ctx.lineTo(b[0] - px * 8, b[1] - py * 8);
+      ctx.stroke();
+    }
+  }
+  function drawVortexMark(ctx, v) {
+    ctx.beginPath();
+    ctx.strokeStyle = "#c0392b";
+    ctx.lineWidth = 1.8;
+    ctx.lineCap = "round";
+    const cos = Math.cos(v.lat * Math.PI / 180) || 0.8;
+    for (let i = 0; i <= 34; i++) {
+      const th = (i / 34) * Math.PI * 3.3;
+      const rad = 0.1 + (i / 34) * (0.55 + v.w * 0.45);
+      const lon = v.lon - (rad * Math.sin(th)) / cos;
+      const lat = v.lat + rad * Math.cos(th);
+      const s = toScreen(lon, lat);
+      if (i === 0) ctx.moveTo(s[0], s[1]);
+      else ctx.lineTo(s[0], s[1]);
+    }
+    ctx.stroke();
+    labelAt(ctx, v.lon, v.lat + 0.45, "低涡");
   }
 
   function drawSystems(ctx, p, field, west, south, east, north) {
@@ -738,33 +827,38 @@
       labelAt(ctx, 113.2, 32.7, "秦岭—淮河线");
     }
     if (state.layers.systems) {
-      if (geo.sth592.length) haloStroke(ctx, geo.sth592, "#922b21", 1.2);
-      if (geo.sth588.length) haloStroke(ctx, geo.sth588, "#c0392b", 2.1);
-      if (geo.sthLabel) labelAt(ctx, geo.sthLabel[0], geo.sthLabel[1], "588");
-      haloStroke(ctx, geo.trough, "#7a4a22", 1.8, [7, 5]);
-      if (geo.trough.length) labelAt(ctx, geo.trough[0][0], geo.trough[0][1], "南支槽");
-      haloStroke(ctx, geo.shear, "#a56b32", 1.6, [3, 3]);
+      if (geo.sth588.length) {
+        fillPath(ctx, geo.sth588, dark ? "rgba(192,57,43,0.18)" : "rgba(176,48,36,0.14)");
+        haloStroke(ctx, geo.sth588, "#c0392b", 2.3);
+        chevrons(ctx, geo.sth588, "#8e241c");
+      }
+      if (geo.sth592.length) haloStroke(ctx, geo.sth592, "#922b21", 1.35);
+      if (geo.sthCenter) {
+        labelAt(ctx, geo.sthCenter[0], geo.sthCenter[1] + 0.35, "副高", { size: 16, weight: 700 });
+        labelAt(ctx, geo.sthCenter[0], geo.sthCenter[1] - 0.55, "高");
+      }
+      if (geo.sthWest) labelAt(ctx, geo.sthWest[0], geo.sthWest[1], "西脊");
+      (geo.troughContours || []).forEach(function (line) {
+        haloStroke(ctx, line, dark ? "rgba(214,176,120,.8)" : "rgba(92,58,28,.78)", 1.15);
+      });
+      haloStroke(ctx, geo.trough, "#5c3314", 2.7);
+      if (geo.trough.length > 2) {
+        const mid = geo.trough[Math.floor(geo.trough.length * 0.58)];
+        labelAt(ctx, mid[0] - 0.3, mid[1], "南支槽");
+        labelAt(ctx, mid[0] + 2.4, mid[1] - 0.15, "槽前");
+      }
+      haloStroke(ctx, geo.shear, "#a56b32", 1.7, [2, 3]);
+      drawShearTicks(ctx, geo.shear);
       if (geo.shear.length) labelAt(ctx, geo.shear[Math.floor(geo.shear.length / 2)][0], geo.shear[Math.floor(geo.shear.length / 2)][1], "切变线");
-      haloStroke(ctx, geo.cold, "#2f6fdb", 2);
+      haloStroke(ctx, geo.cold, "#2f6fdb", 2.2);
       drawFrontSymbols(ctx, geo.cold, "cold");
       if (geo.cold.length) labelAt(ctx, geo.cold[Math.floor(geo.cold.length * 0.72)][0], geo.cold[Math.floor(geo.cold.length * 0.72)][1], "冷锋");
-      haloStroke(ctx, geo.meiyu, "#7a4ea3", 2.2);
+      haloStroke(ctx, geo.meiyu, "#7a4ea3", 2.4);
       drawFrontSymbols(ctx, geo.meiyu, "stationary");
       if (geo.meiyu.length) labelAt(ctx, geo.meiyu[Math.floor(geo.meiyu.length * 0.62)][0], geo.meiyu[Math.floor(geo.meiyu.length * 0.62)][1], "梅雨锋");
-      geo.vortices.forEach(function (v) {
-        const s = toScreen(v.lon, v.lat);
-        ctx.beginPath();
-        ctx.strokeStyle = "#c0392b";
-        ctx.lineWidth = 1.6;
-        ctx.arc(s[0], s[1], 11, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(s[0], s[1], 7, 0.4, 2.4);
-        ctx.stroke();
-        labelAt(ctx, v.lon, v.lat, "低涡");
-      });
+      geo.vortices.forEach(function (v) { drawVortexMark(ctx, v); });
     }
-    if (state.layers.jet && p.llj > 8 && geo.jet.length > 2) {
+    if (state.layers.systems && p.llj > 8 && geo.jet.length > 2) {
       haloStroke(ctx, geo.jet, "#d0893a", 1.2 + p.llj / 28);
       const a = geo.jet[geo.jet.length - 2];
       const b = geo.jet[geo.jet.length - 1];
@@ -987,7 +1081,11 @@
     cat.textContent = M.category(full.total);
     const col = M.color(Math.max(full.total, 0.4));
     cat.style.background = full.total < 0.1 ? "#d7d1c6" : "rgb(" + col[0] + "," + col[1] + "," + col[2] + ")";
-    document.getElementById("placeWind").textContent = "示意风（约 850 hPa）" + M.windText(full.wind.u, full.wind.v);
+    document.getElementById("placeWind").textContent = "示意风 " + M.windText(full.wind.u, full.wind.v);
+    const locusName = document.getElementById("locusName");
+    const locusMm = document.getElementById("locusMm");
+    if (locusName) locusName.textContent = pt.name;
+    if (locusMm) locusMm.textContent = full.total.toFixed(1) + " 毫米/小时";
     const why = document.getElementById("placeWhy");
     why.textContent = full.total < 0.1
       ? "这里目前几乎没有降水。"
@@ -999,14 +1097,10 @@
     document.getElementById("parts").innerHTML = entries.map(function (d) {
       return "<div class='part'><span>" + d.label + "</span><b style='width:" + Math.max(6, d.v / maxPart * 100) + "%'></b><i>" + d.v.toFixed(1) + "</i></div>";
     }).join("") || "<p class='fine'>各系统在这里的贡献都很小。</p>";
-    if (state.focus.type === "point") {
-      if (!map.hasLayer(probeMarker)) probeMarker.addTo(map);
-      probeMarker.setLatLng([pt.lat, pt.lon]);
-    } else if (map.hasLayer(probeMarker)) {
-      map.removeLayer(probeMarker);
-    }
+    if (!map.hasLayer(probeMarker)) probeMarker.addTo(map);
+    probeMarker.setLatLng([pt.lat, pt.lon]);
     if (state.chartDirty && !state.interacting) {
-      state.series = M.series(p, pt.lon, pt.lat, state.duration, 1);
+      state.series = M.series(p, pt.lon, pt.lat, state.duration, 1, state.seed);
       state.chartDirty = false;
     }
     drawChart(state.series, state.t, state.duration);
@@ -1122,6 +1216,8 @@
     ui.play.setAttribute("aria-label", state.playing ? "暂停" : "播放");
     const tabPlay = document.getElementById("tabPlay");
     if (tabPlay) tabPlay.textContent = state.playing ? "暂停" : "开始";
+    const tag = document.getElementById("runTag");
+    if (tag) tag.textContent = state.run ? "第 " + state.run + " 次演算" : "预览";
     const season = document.getElementById("seasonNote");
     if (!season) {
       const clockGroup = ui.controls.querySelectorAll(".group");
@@ -1138,12 +1234,17 @@
   }
 
   function startFresh() {
+    state.seed = (Math.random() * 0x7fffffff) | 0 || 1;
+    state.run += 1;
     state.t = 0;
     state.playing = true;
     state.phase = "playing";
     state.started = true;
     state.dirty = true;
+    state.chartDirty = true;
     updateChrome();
+    paintScene();
+    showToast("第 " + state.run + " 次演算。大形势照你的设置，雨核和各城雨量已重新抽取。");
   }
   function togglePlay() {
     if (!state.playing && (state.phase === "done" || state.t >= state.duration - 0.05)) {
@@ -1175,6 +1276,8 @@
   });
   ui.timeRange.addEventListener("pointerup", function () { state.scrubbing = false; });
   ui.timeRange.addEventListener("change", function () { state.scrubbing = false; });
+  const locusBtn = document.getElementById("locus");
+  if (locusBtn) locusBtn.addEventListener("click", openReadout);
   document.getElementById("cityToggle").addEventListener("click", function () {
     document.getElementById("side").classList.toggle("open");
   });
@@ -1222,25 +1325,46 @@
       }
       state.dirty = true;
     }
-    if (state.dirty && !state.mapMoving) {
-      const p = M.normalize(state.params);
-      let field;
-      try {
-        field = M.prepare(p, state.t);
-        drawMap(p, field);
-        updateCities(p, field);
-        updateInspector(p, field);
-        updateStory(p, field);
-      } catch (err) {
-        console.error(err);
-        if (!frame._told) { showToast("画面绘制时出错，请刷新后再试。"); frame._told = true; }
-      }
-      state.dirty = false;
-    } else if (state.playing) {
+    if (state.dirty && !state.mapMoving) paintScene();
+    else if (state.playing) {
       state.dirty = true;
     }
     updateChrome();
     requestAnimationFrame(frame);
+  }
+
+  function updateGroupStatus(p, field) {
+    const text = {
+      sth: "西脊 " + field.sthWest.toFixed(0) + "°E",
+      cold: "锋 " + field.frontLat.toFixed(0) + "°N",
+      trough: "槽 " + field.troughLon.toFixed(0) + "°E",
+      meiyu: "雨带 " + field.meiyuLat.toFixed(0) + "°N",
+      conv: field.diurnalConv > 0.55 ? "午后雨团" : "此刻偏弱",
+      monsoon: field.nocturnal > 0.7 ? "夜间偏强" : "急流轴",
+      shear: "低涡 " + field.vortices[0].lon.toFixed(0) + "°E",
+      moist: "水汽 " + Math.round(p.moisture),
+      clock: M.seasonName(p.month)
+    };
+    document.querySelectorAll("[data-status]").forEach(function (el) {
+      const next = text[el.dataset.status] || "";
+      if (el.textContent !== next) el.textContent = next;
+    });
+  }
+  function paintScene() {
+    if (!map.getSize || map.getSize().x < 30) return;
+    const p = M.normalize(state.params);
+    try {
+      const field = M.prepare(p, state.t, state.seed);
+      drawMap(p, field);
+      updateCities(p, field);
+      updateInspector(p, field);
+      updateStory(p, field);
+      updateGroupStatus(p, field);
+    } catch (err) {
+      console.error(err);
+      if (!paintScene._told) { showToast("画面绘制时出错，请刷新后再试。"); paintScene._told = true; }
+    }
+    state.dirty = false;
   }
 
   buildControls();
@@ -1251,7 +1375,7 @@
   setBasemap("terrain");
   addVectors();
   addCities();
-  map.fitBounds([[17.6, 97.3], [34.5, 123.1]], { padding: [24, 24], animate: false });
+  map.fitBounds([[16.8, 97.0], [35.3, 131.2]], { padding: [24, 24], animate: false });
   syncZoomClass();
   state.dirty = true;
   requestAnimationFrame(frame);
