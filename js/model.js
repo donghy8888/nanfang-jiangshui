@@ -682,9 +682,7 @@
     return Math.exp(-(dx * dx + dy * dy) * 9) * (0.55 + 0.45 * hash(ix, iy, 8 + (salt || 0)));
   }
 
-  function spot(lon, lat, salt) {
-    const x = lon * 0.62;
-    const y = lat * 0.62;
+  function valueNoise(x, y, salt) {
     const ix = Math.floor(x);
     const iy = Math.floor(y);
     const fx = x - ix;
@@ -696,6 +694,35 @@
     const s01 = hash(ix, iy + 1, salt);
     const s11 = hash(ix + 1, iy + 1, salt);
     return s00 * (1 - u) * (1 - v) + s10 * u * (1 - v) + s01 * (1 - u) * v + s11 * u * v;
+  }
+
+  function radarEcho(lon, lat, t, salt, fragment) {
+    const drift = t * 0.2;
+    const n1 = valueNoise(lon * 1.45 - drift, lat * 1.65 - t * 0.05, salt);
+    const n2 = valueNoise(lon * 3.1 - drift * 1.4, lat * 2.7 + t * 0.1, salt + 23);
+    const n3 = valueNoise(lon * 6.2 - t * 0.34, lat * 5.4 - t * 0.14, salt + 47);
+    const weave = n1 * 0.42 + n2 * 0.36 + n3 * 0.22;
+    const cross = Math.abs(n1 - n2) * 0.35 + Math.abs(n2 - n3) * 0.2;
+    const gate = 0.24 + (fragment || 0) * 0.36;
+    const open = smoothstep(gate, gate + 0.16, weave + cross);
+    const core = Math.pow(clamp((weave - (gate + 0.02)) / (0.96 - gate), 0, 1), 1.2);
+    return open * (0.08 + 1.85 * core);
+  }
+
+  function rainLife(p, t) {
+    const moist = clamp(p.moisture / 100, 0, 1);
+    const force = clamp((
+      p.meiyuIntensity + p.coldIntensity + p.troughIntensity + p.shearIntensity +
+      p.vortexIntensity + p.llj + p.convIntensity + p.monsoon * 0.55
+    ) / 680, 0, 1);
+    const endurance = 28 + moist * 42 + force * 36;
+    const spin = 0.68 + 0.32 * smoothstep(0, 8, t);
+    const fade = smoothstep(endurance * 0.38, endurance, t);
+    return {
+      life: spin * (1 - 0.92 * fade),
+      fragment: smoothstep(endurance * 0.32, endurance * 0.92, t),
+      endurance: endurance
+    };
   }
 
   function realization(seed) {
@@ -763,11 +790,13 @@
       ? 0.42 + 0.58 * Math.sin((phase / 0.7) * Math.PI)
       : Math.cos(((phase - 0.7) / 0.3) * Math.PI / 2);
     const regen = clamp((phase - 0.62) / 0.38, 0, 1);
+    const lived = rainLife(p, t);
+    const fadeW = 0.3 + 0.7 * lived.life;
     const vortices = [
-      { lon: p.vortexLon + j.vortexLon + phase * run, lat: Math.min(33.6, p.vortexLat + j.vortexLat + phase * 2.6), w: Math.max(0, mainW) }
+      { lon: p.vortexLon + j.vortexLon + phase * run, lat: Math.min(33.6, p.vortexLat + j.vortexLat + phase * 2.6), w: Math.max(0, mainW) * fadeW }
     ];
-    if (regen > 0.08 && p.vortexIntensity > 8) {
-      vortices.push({ lon: p.vortexLon + j.vortexLon * 0.3 + regen * 0.35, lat: p.vortexLat + 0.15, w: regen * 0.8 });
+    if (regen > 0.08 && p.vortexIntensity > 8 && lived.life > 0.48) {
+      vortices.push({ lon: p.vortexLon + j.vortexLon * 0.3 + regen * 0.35, lat: p.vortexLat + 0.15, w: regen * 0.8 * fadeW });
     }
 
     const hour = ((p.startHour + t) % 24 + 24) % 24;
@@ -792,8 +821,11 @@
       shearLat: shearLat,
       vortices: vortices,
       diurnalConv: diurnalConv,
-      nocturnal: nocturnal,
+      nocturnal: nocturnal * (0.45 + 0.55 * lived.life),
       season: seasonFactor(p.month),
+      life: lived.life,
+      fragment: lived.fragment,
+      endurance: lived.endurance,
       j: j
     };
     const jet = jetGeometry(p, field);
@@ -921,13 +953,13 @@
     const meiyuDelta = lat - meiyuLine;
     const meiyuBand = Math.exp(-0.5 * Math.pow(meiyuDelta / width, 2));
     const meiyuZonal = smoothstep(106.2, 109.4, lon) * smoothstep(124.5, 121.2, lon);
-    const meiyuCores = 0.45 + 0.55 * beads((lon - 102) * 1.05 - field.t * 0.42 + j.bead);
+    const meiyuCores = 0.22 + 0.78 * beads((lon - 102) * 1.05 - field.t * 0.42 + j.bead);
     const feed = 0.34 + 0.34 * (p.monsoon / 100) + 0.32 * (p.llj / 100);
     parts.meiyu = meiyuBand * meiyuZonal * meiyuCores * (p.meiyuIntensity / 100) * feed * moist * j.meiyu * 30;
 
     const dFront = front - lat;
     const coldBand = Math.exp(-0.5 * Math.pow((dFront - 0.38) / (0.42 * j.width), 2));
-    const coldCores = 0.42 + 0.58 * beads((lon - p.coldCenter) * 0.95 - field.t * 0.33 + j.bead2);
+    const coldCores = 0.2 + 0.8 * beads((lon - p.coldCenter) * 0.95 - field.t * 0.33 + j.bead2);
     parts.cold = coldBand * foot * coldCores * (p.coldIntensity / 100) * moist * j.cold * 22;
 
     const merger = Math.exp(-0.5 * Math.pow((front - meiyuLine) / 0.85, 2));
@@ -945,13 +977,13 @@
       const sigma = ahead >= 0 ? 0.95 : 0.48;
       const band = Math.exp(-0.5 * Math.pow((ahead - 1.7) / sigma, 2));
       const edgeFade = 1 - smoothstep(0.62, 1.02, Math.abs(lat - 26.2) / troughHalfLat(p));
-      const cores = 0.48 + 0.52 * beads((lat - 22) * 1.35 - field.t * 0.18 + j.bead);
+      const cores = 0.25 + 0.75 * beads((lat - 22) * 1.35 - field.t * 0.18 + j.bead);
       parts.trough = band * edgeFade * cores * (field.troughAmp / 100) * moist * (0.3 + 0.7 * p.monsoon / 100) * 20;
     }
 
     const shearBand = Math.exp(-0.5 * Math.pow((lat - shearLine) / 0.24, 2));
     const shearZonal = smoothstep(103.5, 106.8, lon) * smoothstep(122, 118.6, lon);
-    const shearCores = 0.4 + 0.6 * beads((lon - 100) * 1.2 - field.t * 0.36 + j.bead2);
+    const shearCores = 0.18 + 0.82 * beads((lon - 100) * 1.2 - field.t * 0.36 + j.bead2);
     parts.shear = shearBand * shearZonal * shearCores * (p.shearIntensity / 100) * moist * j.shear * (0.4 + 0.6 * p.monsoon / 100) * 16;
 
     for (let i = 0; i < field.vortices.length; i++) {
@@ -972,7 +1004,7 @@
     const jetDist = jetHit.distKm;
     const jetAlong = jetHit.along;
     const alongGate = smoothstep(0.12, 0.32, jetAlong) * smoothstep(1, 0.62, jetAlong);
-    const plumeBeads = 0.4 + 0.6 * beads((lon + lat) * 0.75 - field.t * 0.31 + j.bead);
+    const plumeBeads = 0.16 + 0.84 * beads((lon + lat) * 0.75 - field.t * 0.31 + j.bead);
     const jetCore = Math.exp(-0.5 * Math.pow(jetDist / 72, 2)) * alongGate * plumeBeads;
     const monRibbon = Math.exp(-0.5 * Math.pow(jetDist / 120, 2)) * alongGate * plumeBeads * (1 - 0.65 * p.llj / 100);
     parts.llj = jetCore * (p.llj / 100) * moist * j.llj * (5 + 18 * field.nocturnal) * (0.35 + 0.65 * p.monsoon / 100);
@@ -1023,17 +1055,19 @@
     parts.conv *= 1 - 0.98 * kill;
     parts.topo *= 1 - 0.9 * kill;
     parts.sthEdge *= 1 - 0.35 * kill;
-    const local = 0.82 + 0.36 * spot(lon + j.bead, lat, j.noise);
-    parts.meiyu *= local;
-    parts.cold *= local;
-    parts.returnFlow *= local;
-    parts.trough *= local;
-    parts.shear *= local;
-    parts.vortex *= local;
-    parts.llj *= local;
-    parts.conv *= local;
-    parts.topo *= local;
-    parts.sthEdge *= local;
+    const echo = radarEcho(lon, lat, field.t, j.noise, field.fragment || 0);
+    const lifeK = field.life == null ? 1 : field.life;
+    const tex = echo * lifeK;
+    parts.meiyu *= tex;
+    parts.cold *= tex;
+    parts.returnFlow *= tex;
+    parts.trough *= tex;
+    parts.shear *= tex;
+    parts.vortex *= tex;
+    parts.llj *= tex;
+    parts.conv *= tex;
+    parts.topo *= tex;
+    parts.sthEdge *= tex;
 
     let sum = 0;
     for (const k in parts) sum += parts[k];
@@ -1246,7 +1280,11 @@
       }
     }
     let headline;
-    if (moist < 0.12 || mean < 0.25) {
+    if (field.t > 6 && field.life != null && field.life < 0.4) {
+      headline = field.life < 0.22
+        ? "水汽已经消耗得差不多，只剩下零星、很快会消失的回波。"
+        : "雨势转入衰减：回波变碎、变弱，强中心不再连成一片。";
+    } else if (moist < 0.12 || mean < 0.25) {
       headline = "水汽或系统强迫不足，南方大部雨强接近于无。";
     } else if (p.sthStrength > 55 && coverFrac > 0.28 && mean < 7) {
       headline = "副高主体覆盖南方不少地区，脊内降水受到抑制，雨主要留在高压北侧和西侧。";
