@@ -1,5 +1,5 @@
 (function () {
-  if (!window.L || !window.RainModel || !window.SOUTH_CITIES) {
+  if (!window.L || !window.RainModel || typeof SOUTH_CITIES === "undefined") {
     document.body.innerHTML = "<p style='padding:24px;font-family:sans-serif'>页面脚本没有载入完整。请在本目录启动本地静态服务器后再打开。</p>";
     return;
   }
@@ -415,7 +415,7 @@
 
   let provinces, rivers, lakes;
   function addVectors() {
-    if (!window.SOUTH_GEO) return;
+    if (typeof SOUTH_GEO === "undefined") return;
     provinces = L.geoJSON(SOUTH_GEO.provinces, { pane: "geo", interactive: false, style: provinceStyle }).addTo(map);
     lakes = L.geoJSON(SOUTH_GEO.lakes, { pane: "geo", interactive: false, style: lakeStyle }).addTo(map);
     rivers = L.geoJSON(SOUTH_GEO.rivers, { pane: "geo", interactive: false, style: riverStyle }).addTo(map);
@@ -1251,10 +1251,8 @@
   setBasemap("terrain");
   addVectors();
   addCities();
-  map.whenReady(function () {
-    map.fitBounds([[17.6, 97.3], [34.5, 123.1]], { padding: [24, 24], animate: false });
-    syncZoomClass();
-    state.dirty = true;
-    requestAnimationFrame(frame);
-  });
+  map.fitBounds([[17.6, 97.3], [34.5, 123.1]], { padding: [24, 24], animate: false });
+  syncZoomClass();
+  state.dirty = true;
+  requestAnimationFrame(frame);
 })();
