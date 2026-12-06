@@ -17,6 +17,7 @@
     ["mongo", "蒙古气旋"],
     ["coldVortex", "冷涡"],
     ["llj", "低空急流"],
+    ["squall", "飑线"],
     ["conv", "对流"],
     ["topo", "地形"],
     ["sthEdge", "副高边缘"]
@@ -556,6 +557,52 @@
       month: 6,
       day: 18,
       startHour: 8
+    },
+    squall: {
+      id: "squall",
+      label: "飑线",
+      blurb: "华南前汛期锋前暖区里的一条窄对流线，从南岭一带向偏东快移，前面是阵风锋，几小时后自己减弱。水汽、不稳定和低空急流都要高。把起始纬度降到华南沿海，或抬到华北并配上冷涡、蒙古气旋，也能组织起来。",
+      duration: 72,
+      sthStrength: 34,
+      sthWest: 128,
+      sthRidge: 16,
+      coldIntensity: 22,
+      coldSouth: 34.2,
+      coldSize: 70,
+      coldCenter: 112,
+      troughIntensity: 6,
+      troughLon: 97,
+      troughTilt: -10,
+      troughDepth: 30,
+      convIntensity: 94,
+      diurnalAmp: 80,
+      meiyuIntensity: 0,
+      meiyuLat: 30,
+      meiyuWidth: 30,
+      monsoon: 66,
+      llj: 90,
+      shearIntensity: 0,
+      shearLat: 26,
+      vortexIntensity: 0,
+      vortexLon: 105,
+      vortexLat: 29,
+      ncBand: 0,
+      ncLat: 39,
+      mongo: 0,
+      mongoLon: 110,
+      mongoLat: 45,
+      coldVortex: 0,
+      cvLon: 116,
+      cvLat: 41,
+      sql: 94,
+      sqlLat: 27.6,
+      sqlLon: 108.2,
+      sqlHead: 28,
+      moisture: 97,
+      topo: 34,
+      month: 5,
+      day: 16,
+      startHour: 15
     }
   };
 
@@ -569,6 +616,7 @@
     "shearIntensity", "shearLat",
     "vortexIntensity", "vortexLon", "vortexLat",
     "ncBand", "ncLat", "mongo", "mongoLon", "mongoLat", "coldVortex", "cvLon", "cvLat",
+    "sql", "sqlLat", "sqlLon", "sqlHead",
     "moisture", "topo",
     "month", "day", "startHour"
   ];
@@ -640,6 +688,17 @@
       items: [
         { key: "monsoon", label: "季风强度", min: 0, max: 100, step: 1, unit: "" },
         { key: "llj", label: "急流强度", min: 0, max: 100, step: 1, unit: "" }
+      ]
+    },
+    {
+      id: "sql",
+      title: "飑线",
+      hint: "比梅雨锋窄得多的对流线，几小时内向偏东或东南移走，然后减弱。0 是偏东，100 是东南。午后到前半夜最容易出现；清晨几乎组织不起来。",
+      items: [
+        { key: "sql", label: "强度", min: 0, max: 100, step: 1, unit: "" },
+        { key: "sqlLat", label: "起始纬度", min: 18, max: 46, step: 0.5, unit: "°N" },
+        { key: "sqlLon", label: "起始经度", min: 100, max: 122, step: 0.5, unit: "°E" },
+        { key: "sqlHead", label: "移向", min: 0, max: 100, step: 1, unit: "0东—100东南" }
       ]
     },
     {
@@ -732,6 +791,111 @@
 
   function shearLatAt(lon, p, field) {
     return field.shearLat + Math.sin((lon - 108) * 0.85 - field.t * 0.22) * (0.28 + p.shearIntensity / 420);
+  }
+
+  function squallTiming(p, t) {
+    const h0 = ((p.startHour % 24) + 24) % 24;
+    const delay = (h0 >= 14 && h0 <= 23) ? 0 : (14 - h0 + 24) % 24;
+    const moist = clamp(p.moisture / 100, 0, 1);
+    const conv = clamp(p.convIntensity / 100, 0, 1);
+    const llj = clamp(p.llj / 100, 0, 1);
+    const duration = Math.min(7.6, 2.4 + 1.8 * moist + 1.5 * conv + 1.3 * llj + 1.1 * (p.sql / 100));
+    const age = t - delay;
+    let shape = 0;
+    if (age >= 0 && age <= duration) {
+      const spin = 0.74 + 0.26 * smoothstep(0, 0.9, age);
+      shape = spin * (1 - smoothstep(duration * 0.5, duration, age));
+    }
+    const hour = ((p.startHour + t) % 24 + 24) % 24;
+    let diur = 0.08;
+    if (hour >= 14 && hour < 21) diur = 0.9 + 0.1 * Math.sin(((hour - 14) / 7) * Math.PI);
+    else if (hour >= 21 || hour < 1.5) diur = 0.7;
+    else if (hour < 4) diur = 0.28;
+    return { delay: delay, duration: duration, age: age, shape: shape, diur: diur };
+  }
+
+  function squallSupport(p, field, cLon, cLat) {
+    const moist = clamp(p.moisture / 100, 0, 1);
+    const conv = clamp(p.convIntensity / 100, 0, 1);
+    const llj = clamp(p.llj / 100, 0, 1);
+    const raw = smoothstep(0.32, 0.9, moist) * smoothstep(0.25, 0.85, conv) * smoothstep(0.2, 0.8, llj);
+    const env = Math.pow(raw, 0.55);
+    const shearLine = shearLatAt(cLon, p, field);
+    const shearTrig = (p.shearIntensity / 100) * Math.exp(-0.5 * Math.pow((cLat - shearLine) / 1.7, 2));
+    const front = frontLatAt(cLon, p, field);
+    const coldTrig = (p.coldIntensity / 100) * Math.exp(-0.5 * Math.pow((front - cLat - 2.0) / 2.4, 2));
+    let vortexTrig = 0;
+    function near(vx, scale) {
+      if (!vx || scale < 8) return 0;
+      const cos = Math.cos(cLat * Math.PI / 180) || 0.7;
+      const dx = (cLon - vx.lon) * 111 * cos;
+      const dy = (cLat - vx.lat) * 111;
+      return (scale / 100) * Math.exp(-0.5 * Math.pow(Math.hypot(dx, dy) / 330, 2));
+    }
+    vortexTrig = Math.max(near(field.mongo, p.mongo), near(field.coldVortex, p.coldVortex));
+    const trigger = clamp(0.92 + 0.35 * Math.max(shearTrig, coldTrig, vortexTrig), 0, 1.25);
+    return env * trigger;
+  }
+
+  function squallFrame(p, field) {
+    const timing = squallTiming(p, field.t);
+    const j = field.j || realization(1);
+    const lat0 = p.sqlLat + (j.sqlLat || 0);
+    const lon0 = p.sqlLon + (j.sqlLon || 0);
+    const ang = (clamp(p.sqlHead, 0, 100) / 100) * 52 * Math.PI / 180;
+    const kmh = 46 + (p.sql / 100) * 30;
+    const travel = Math.max(0, timing.age) * kmh;
+    const ex = Math.cos(ang);
+    const ny = -Math.sin(ang);
+    const cos0 = Math.cos(lat0 * Math.PI / 180) || 0.7;
+    const cLon = lon0 + (ex * travel) / (111 * cos0);
+    const cLat = lat0 + (ny * travel) / 111;
+    const support = squallSupport(p, field, cLon, cLat);
+    const amp = (p.sql / 100) * timing.shape * timing.diur * support * (j.sql || 1);
+    return {
+      cLon: cLon,
+      cLat: cLat,
+      ex: ex,
+      ny: ny,
+      cos: Math.cos(cLat * Math.PI / 180) || 0.7,
+      halfKm: 145 + (p.sql / 100) * 95,
+      bowKm: smoothstep(48, 88, p.sql) * timing.shape * 36,
+      gustKm: 20 + (p.sql / 100) * 12,
+      amp: amp,
+      support: support,
+      shape: timing.shape,
+      delay: timing.delay,
+      duration: timing.duration,
+      age: timing.age,
+      kmh: kmh
+    };
+  }
+
+  function squallOffset(lon, lat, fr) {
+    const dx = (lon - fr.cLon) * 111 * fr.cos;
+    const dy = (lat - fr.cLat) * 111;
+    const along = dx * (-fr.ny) + dy * fr.ex;
+    const fwd = dx * fr.ex + dy * fr.ny;
+    const norm = along / fr.halfKm;
+    const bow = fr.bowKm * (1 - Math.min(1, norm * norm));
+    return { along: along, lead: fwd - bow };
+  }
+
+  function squallPolyline(fr, aheadKm) {
+    const pts = [];
+    const ax = -fr.ny;
+    const ay = fr.ex;
+    const n = 26;
+    for (let i = 0; i <= n; i++) {
+      const s = -fr.halfKm + (2 * fr.halfKm * i) / n;
+      const norm = s / fr.halfKm;
+      const bow = fr.bowKm * (1 - norm * norm);
+      const fwd = bow + aheadKm;
+      const east = ax * s + fr.ex * fwd;
+      const north = ay * s + fr.ny * fwd;
+      pts.push([fr.cLon + east / (111 * fr.cos), fr.cLat + north / 111]);
+    }
+    return pts;
   }
 
   function troughHalfLat(p) {
@@ -895,6 +1059,8 @@
       sthLat: span(0.3),
       vortexLon: span(0.55),
       vortexLat: span(0.35),
+      sqlLon: span(0.85),
+      sqlLat: span(0.4),
       width: 0.86 + rnd() * 0.28,
       bead: rnd() * Math.PI * 2,
       bead2: rnd() * Math.PI * 2,
@@ -908,6 +1074,7 @@
       vortex: 0.74 + rnd() * 0.52,
       llj: 0.76 + rnd() * 0.48,
       conv: 0.7 + rnd() * 0.6,
+      sql: 0.78 + rnd() * 0.4,
       topo: 0.8 + rnd() * 0.4,
       edge: 0.76 + rnd() * 0.48
     };
@@ -1008,6 +1175,7 @@
     field.ncJet = northJet.samples;
     field.jetNose = [jet.noseLon, jet.noseLat];
     field.jetTail = [jet.tailLon, jet.tailLat];
+    field.squall = squallFrame(p, field);
     return field;
   }
 
@@ -1092,6 +1260,20 @@
       v += (dx / r) * mag;
     });
 
+    const frW = field.squall;
+    if (frW && frW.amp > 0.08) {
+      const off = squallOffset(lon, lat, frW);
+      const taper = smoothstep(frW.halfKm, frW.halfKm * 0.72, Math.abs(off.along));
+      const gustLead = off.lead - frW.gustKm;
+      const shift = smoothstep(18, -8, gustLead) * smoothstep(-130, -30, gustLead) * taper;
+      const mix = clamp(shift, 0, 0.86) * clamp(frW.amp / 0.35, 0, 1);
+      if (mix > 0.02) {
+        const gust = (8 + 7 * (p.sql / 100)) * mix;
+        u = u * (1 - mix) + frW.ex * gust;
+        v = v * (1 - mix) + frW.ny * gust;
+      }
+    }
+
     const axis = troughAxisLon(lat, p, field);
     if (axis != null) {
       const ahead = lon - axis;
@@ -1113,7 +1295,7 @@
   function emptyParts() {
     return {
       meiyu: 0, cold: 0, returnFlow: 0, trough: 0, shear: 0,
-      vortex: 0, ncBand: 0, mongo: 0, coldVortex: 0, llj: 0, conv: 0, topo: 0, sthEdge: 0
+      vortex: 0, ncBand: 0, mongo: 0, coldVortex: 0, llj: 0, squall: 0, conv: 0, topo: 0, sthEdge: 0
     };
   }
   const POOL_PARTS = emptyParts();
@@ -1133,7 +1315,7 @@
     if (pooled) {
       parts.meiyu = 0; parts.cold = 0; parts.returnFlow = 0; parts.trough = 0; parts.shear = 0;
       parts.vortex = 0; parts.ncBand = 0; parts.mongo = 0; parts.coldVortex = 0;
-      parts.llj = 0; parts.conv = 0; parts.topo = 0; parts.sthEdge = 0;
+      parts.llj = 0; parts.squall = 0; parts.conv = 0; parts.topo = 0; parts.sthEdge = 0;
     }
     if (lat < 16.2 || lat > 54.2 || lon < 96 || lon > 128) {
       if (pooled) {
@@ -1256,12 +1438,40 @@
       parts.coldVortex = near * (0.15 + 0.85 * cellsV) * cv.w * (p.coldVortex / 100) * moist * j.conv * 36;
     }
 
+    const fr = field.squall;
+    let squallLead = 0;
+    let squallTaper = 0;
+    if (fr && fr.amp > 0.02) {
+      const off = squallOffset(lon, lat, fr);
+      squallLead = off.lead;
+      squallTaper = smoothstep(fr.halfKm, fr.halfKm * 0.72, Math.abs(off.along));
+      const core = Math.exp(-0.5 * Math.pow(off.lead / 12, 2));
+      const trail = off.lead < 0 ? Math.exp(-0.5 * Math.pow(off.lead / 26, 2)) * 0.16 : 0;
+      const cores = 0.32 + 0.68 * beads(off.along * 0.085 + j.bead);
+      parts.squall = (core * cores + trail) * squallTaper * fr.amp * 72;
+      parts.conv *= 1 - Math.min(0.88, fr.amp);
+    }
+
     const post = smoothstep(front - 0.15, front + 0.85, lat) * clamp(p.coldIntensity / 55, 0, 1);
     parts.meiyu *= 1 - 0.92 * post;
     parts.conv *= 1 - 0.96 * post;
     parts.llj *= 1 - 0.8 * post;
     parts.shear *= 1 - 0.55 * post;
     parts.trough *= 1 - 0.35 * post;
+    parts.squall *= 1 - 0.88 * post;
+    if (fr && fr.amp > 0.05 && squallTaper > 0.05) {
+      const wake = smoothstep(6, -18, squallLead) * smoothstep(-150, -45, squallLead) * squallTaper * clamp(fr.amp / 0.35, 0, 1);
+      const dry = 0.82 * wake;
+      parts.meiyu *= 1 - dry;
+      parts.conv *= 1 - Math.min(0.95, dry + 0.06 * wake);
+      parts.llj *= 1 - 0.7 * wake;
+      parts.shear *= 1 - 0.45 * wake;
+      parts.trough *= 1 - 0.25 * wake;
+      parts.ncBand *= 1 - 0.55 * wake;
+      parts.vortex *= 1 - 0.35 * wake;
+      parts.mongo *= 1 - 0.4 * wake;
+      parts.coldVortex *= 1 - 0.45 * wake;
+    }
 
     let topo = 0;
     const topoK = (p.topo / 100) * moist * (0.3 + 0.7 * p.monsoon / 100);
@@ -1296,6 +1506,7 @@
     parts.vortex *= 1 - 0.75 * kill;
     parts.llj *= 1 - 0.94 * kill;
     parts.conv *= 1 - 0.98 * kill;
+    parts.squall *= 1 - 0.96 * kill;
     parts.topo *= 1 - 0.9 * kill;
     parts.sthEdge *= 1 - 0.35 * kill;
     let envelope = 0;
@@ -1317,6 +1528,7 @@
     parts.shear *= tex;
     parts.vortex *= tex;
     parts.llj *= tex;
+    parts.squall *= tex;
     parts.conv *= tex;
     parts.topo *= tex;
     parts.sthEdge *= tex;
@@ -1490,6 +1702,8 @@
       coldVortex: p.coldVortex > 4 ? field.coldVortex : null,
       meiyu: meiyu,
       shear: shear,
+      squall: field.squall && p.sql > 3 && field.squall.amp > 0.08 ? squallPolyline(field.squall, 0) : [],
+      gust: field.squall && p.sql > 3 && field.squall.amp > 0.08 ? squallPolyline(field.squall, field.squall.gustKm) : [],
       trough: trough,
       troughContours: troughContours,
       sth588: sth588,
@@ -1510,7 +1724,7 @@
     let covered = 0;
     let n = 0;
     const partSum = emptyParts();
-    let max = { mm: -1, name: "—", lon: 0, lat: 0 };
+    let max = { mm: -1, name: "—", lon: 0, lat: 0, dominant: "none" };
     const heavy = { 10: 0, 20: 0, 40: 0 };
     for (let i = 0; i < points.length; i++) {
       const pt = points[i];
@@ -1522,7 +1736,7 @@
       if (r.total >= 10) heavy[10]++;
       if (r.total >= 20) heavy[20]++;
       if (r.total >= 40) heavy[40]++;
-      if (r.total > max.mm) max = { mm: r.total, name: pt.name || "该点", lon: pt.lon, lat: pt.lat };
+      if (r.total > max.mm) max = { mm: r.total, name: pt.name || "该点", lon: pt.lon, lat: pt.lat, dominant: r.dominant };
     }
     const mean = n ? sum / n : 0;
     const coverFrac = n ? covered / n : 0;
@@ -1547,8 +1761,13 @@
         secondKey = k;
       }
     }
+    const squallNow = field.squall && field.squall.amp > 0.32;
     let headline;
-    if (field.t > 6 && field.life != null && field.life < 0.4) {
+    if (squallNow) {
+      headline = "飑线快速移过，强降水挤在窄对流线上，阵风锋在前，线后转干。线心大约在 " + field.squall.cLon.toFixed(1) + "°E。";
+    } else if (p.sql > 15 && field.squall && field.squall.age > field.squall.duration && mean < 3) {
+      headline = "飑线已经过去。这条窄对流线只维持了几个小时，线后转干，不会像梅雨那样停着下一整天。";
+    } else if (field.t > 6 && field.life != null && field.life < 0.4) {
       headline = field.life < 0.22
         ? "水汽已经消耗得差不多，只剩下零星、很快会消失的回波。"
         : "雨势转入衰减：回波变碎、变弱，强中心不再连成一片。";

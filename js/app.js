@@ -696,9 +696,43 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(off, 0, 0, size.x, size.y);
+      if (state.layers.rain) drawSquallCores(ctx, p, field);
       if (state.layers.iso) drawIsolines(ctx, grid, cols, rows, west, south, east, north);
       drawSystems(ctx, p, field, west, south, east, north);
     });
+  }
+
+  function drawSquallCores(ctx, p, field) {
+    const fr = field.squall;
+    if (!fr || fr.amp < 0.08 || p.sql < 3) return;
+    const ax = -fr.ny;
+    const ay = fr.ex;
+    const out = M.gridOut();
+    const leads = [-16, -7, 0, 8, 16];
+    ctx.save();
+    for (let s = -fr.halfKm; s <= fr.halfKm + 0.1; s += 15) {
+      const norm = s / fr.halfKm;
+      const bow = fr.bowKm * (1 - Math.min(1, norm * norm));
+      for (let k = 0; k < leads.length; k++) {
+        const lead = leads[k];
+        const east = ax * s + fr.ex * (bow + lead);
+        const north = ay * s + fr.ny * (bow + lead);
+        const lon = fr.cLon + east / (111 * fr.cos);
+        const lat = fr.cLat + north / 111;
+        const r = M.rain(lon, lat, p, field, { wind: false, out: out });
+        if (r.total > state.gridMax.mm) state.gridMax = { mm: r.total, lon: lon, lat: lat };
+        const c = M.color(r.total);
+        if (c[3] < 24) continue;
+        const pt = toScreen(lon, lat);
+        const edge = toScreen(lon, lat + 0.14);
+        const rad = Math.max(4.4, Math.abs(pt[1] - edge[1]) * 0.55);
+        ctx.beginPath();
+        ctx.fillStyle = "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + Math.min(0.94, c[3] / 255) + ")";
+        ctx.arc(pt[0], pt[1], rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
   }
 
   function toScreen(lon, lat) {
@@ -847,6 +881,16 @@
       haloStroke(ctx, geo.shear, "#a56b32", 1.7, [2, 3]);
       drawShearTicks(ctx, geo.shear);
       if (geo.shear.length) labelAt(ctx, geo.shear[Math.floor(geo.shear.length / 2)][0], geo.shear[Math.floor(geo.shear.length / 2)][1], "切变线");
+      if (geo.gust && geo.gust.length > 2) {
+        haloStroke(ctx, geo.gust, "#4e6272", 1.55, [7, 5]);
+        const g = geo.gust[Math.floor(geo.gust.length * 0.82)];
+        labelAt(ctx, g[0], g[1], "阵风锋");
+      }
+      if (geo.squall && geo.squall.length > 2) {
+        haloStroke(ctx, geo.squall, "#d7263d", 2.8);
+        const a = geo.squall[Math.floor(geo.squall.length * 0.7)];
+        labelAt(ctx, a[0], a[1], "飑线");
+      }
       haloStroke(ctx, geo.cold, "#2f6fdb", 2.2);
       drawFrontSymbols(ctx, geo.cold, "cold");
       if (geo.cold.length) labelAt(ctx, geo.cold[Math.floor(geo.cold.length * 0.72)][0], geo.cold[Math.floor(geo.cold.length * 0.72)][1], "冷锋");
@@ -1209,10 +1253,17 @@
       setText(ui.maxBadge, "画面最大 " + g.mm.toFixed(1) + " 毫米/小时 · " + where);
     }
     const stage = field.life == null ? "" : (field.life > 0.82 ? "旺盛" : field.life > 0.48 ? "维持" : "衰减");
+    let sqlBit = "";
+    if (p.sql > 5 && field.squall) {
+      const fr = field.squall;
+      sqlBit = fr.amp > 0.08
+        ? " · 飑线 " + fr.cLon.toFixed(1) + "°E"
+        : (fr.age < 0 ? " · 飑线午后" : " · 飑线已减弱");
+    }
     setText(ui.facts,
       "冷锋 " + field.frontLat.toFixed(1) + "°N · 梅雨锋 " + field.meiyuLat.toFixed(1) + "°N · 南支槽 " +
       field.troughLon.toFixed(1) + "°E · 副高西脊 " + field.sthWest.toFixed(1) + "°E · 低涡 " +
-      field.vortices[0].lon.toFixed(1) + "°E" + (stage ? " · 雨势" + stage : ""));
+      field.vortices[0].lon.toFixed(1) + "°E" + sqlBit + (stage ? " · 雨势" + stage : ""));
   }
 
   function updateChrome() {
@@ -1373,6 +1424,12 @@
       conv: field.diurnalConv > 0.55 ? "午后雨团" : "此刻偏弱",
       monsoon: field.nocturnal > 0.7 ? "夜间偏强" : "急流轴",
       shear: "低涡 " + field.vortices[0].lon.toFixed(0) + "°E",
+      sql: (function () {
+        const fr = field.squall;
+        if (!fr || p.sql < 3) return "未设";
+        if (fr.amp < 0.08) return fr.age < 0 ? "午后起步" : "已减弱";
+        return fr.cLon.toFixed(0) + "°E " + fr.cLat.toFixed(0) + "°N";
+      })(),
       north: "雨带 " + field.ncLat.toFixed(0) + "°N",
       moist: "水汽 " + Math.round(p.moisture),
       clock: M.seasonName(p.month)

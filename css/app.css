@@ -244,6 +244,8 @@ button.ghost {
 .smeiyu { background: #7a4ea3; }
 .strough { background: #8a5a2a; }
 .sshear { background: #a56b32; border-top: 1px dashed #a56b32; height: 0; }
+.ssquall { background: #d7263d; height: 4px; }
+.sgust { background: transparent; border-top: 1.5px dashed #4e6272; height: 0; }
 .svortex { width: 8px; height: 8px; border: 1.5px solid #c0392b; border-radius: 50%; background: transparent; }
 .sjet { background: #d0893a; height: 4px; }
 
