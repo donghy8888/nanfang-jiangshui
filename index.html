@@ -31,9 +31,9 @@
       <aside id="dock">
         <div class="scroll" id="controls"></div>
         <div class="actions">
-          <button id="startBtn" class="primary" type="button">开始模拟</button>
-          <button id="pauseBtn" class="ghost" type="button">播放</button>
-          <p id="actionHint">先调水汽、风和地形，地图立刻重画。再按开始模拟：风和水汽自己演变，雨跟着变。</p>
+          <button id="startBtn" class="primary" type="button" hidden>再看一遍</button>
+          <button id="pauseBtn" class="ghost" type="button">暂停</button>
+          <p id="actionHint">页面打开后从六月初放到九月底，不用选形势。可以暂停，看完可以再看一遍。</p>
         </div>
       </aside>
       <section id="stage">
@@ -59,7 +59,7 @@
             <ul class="sym">
               <li><i class="swatch s588"></i>副高</li>
               <li><i class="swatch scold"></i>冷锋</li>
-              <li><i class="swatch smeiyu"></i>梅雨锋</li>
+              <li><i class="swatch smeiyu"></i>辐合带</li>
               <li><i class="swatch strough"></i>南支槽</li>
               <li><i class="swatch ssquall"></i>飑线</li>
               <li><i class="swatch sgust"></i>阵风锋</li>
@@ -71,13 +71,21 @@
             <div class="transport">
               <button id="playBtn" type="button" aria-label="播放或暂停">▶</button>
               <div class="scrub">
-                <div class="scrub-meta"><span id="scrubStart">起点</span><span id="scrubNow">T+0 h</span><span id="scrubEnd">72 h</span></div>
-                <input id="timeRange" type="range" min="0" max="72" step="0.1" value="0" aria-label="模拟时刻">
+                <div class="scrub-meta"><span id="scrubStart">6月1日</span><span id="scrubNow">6月1日</span><span id="scrubEnd">9月30日</span></div>
+                <input id="timeRange" type="range" min="0" max="2928" step="6" value="0" aria-label="日期">
               </div>
               <div class="speed" id="speeds"></div>
             </div>
             <div class="facts" id="facts"></div>
           </div>
+          <aside id="seasonTotals" class="glass" hidden>
+            <div class="totals-head">
+              <strong>六月至九月累计雨量</strong>
+              <button id="sortTotals" type="button">按名称</button>
+            </div>
+            <p>单位是毫米，取该省、自治区或直辖市里各站点的平均。这是理想化累加，不是气候统计。</p>
+            <div id="totalsList"></div>
+          </aside>
           <div id="toast" role="status"></div>
         </div>
       </section>
@@ -86,8 +94,8 @@
       </aside>
     </div>
     <nav id="tabbar">
-      <button type="button" data-tab="params">参数</button>
-      <button type="button" data-tab="play" id="tabPlay">开始</button>
+      <button type="button" data-tab="params">说明</button>
+      <button type="button" data-tab="play" id="tabPlay">暂停</button>
       <button type="button" data-tab="city">城市</button>
     </nav>
   </div>
