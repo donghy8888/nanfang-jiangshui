@@ -624,6 +624,33 @@
     return dst;
   }
 
+  function buildSquallSheet(p, field, fr) {
+    const along0 = -fr.halfKm - 18;
+    const along1 = fr.halfKm + 18;
+    const lead0 = -116;
+    const lead1 = 42;
+    const da = 12;
+    const dl = 8;
+    const na = Math.ceil((along1 - along0) / da) + 1;
+    const nl = Math.ceil((lead1 - lead0) / dl) + 1;
+    const values = new Float32Array(na * nl);
+    const sample = M.gridOut();
+    let max = 0;
+    let maxLon = fr.cLon;
+    let maxLat = fr.cLat;
+    for (let ia = 0; ia < na; ia++) {
+      const along = along0 + ia * da;
+      for (let il = 0; il < nl; il++) {
+        const lead = lead0 + il * dl;
+        const ll = M.squallPoint(fr, along, lead);
+        const r = M.rain(ll[0], ll[1], p, field, { wind: false, out: sample });
+        values[ia * nl + il] = r.total;
+        if (r.total > max) { max = r.total; maxLon = ll[0]; maxLat = ll[1]; }
+      }
+    }
+    return { along0: along0, lead0: lead0, da: da, dl: dl, na: na, nl: nl, values: values, max: max, maxLon: maxLon, maxLat: maxLat };
+  }
+
   function drawMap(p, field) {
     rain.paint(function (canvas, dpr) {
       const ctx = canvas.getContext("2d");
@@ -653,6 +680,12 @@
       const stride = coarse ? 3 : 2;
       const ow = Math.max(2, Math.ceil(size.x / stride));
       const oh = Math.max(2, Math.ceil(size.y / stride));
+      const frBand = field.squall;
+      const squallOn = !!(state.layers.rain && frBand && frBand.amp > 0.12 && p.sql > 8);
+      const squallSheet = squallOn ? buildSquallSheet(p, field, frBand) : null;
+      if (squallSheet && squallSheet.max > state.gridMax.mm) {
+        state.gridMax = { mm: squallSheet.max, lon: squallSheet.maxLon, lat: squallSheet.maxLat };
+      }
       if (!drawMap.scratch) drawMap.scratch = document.createElement("canvas");
       const off = drawMap.scratch;
       off.width = ow;
@@ -674,7 +707,15 @@
             R = 64; G = 138; B = 186;
           }
           if (state.layers.rain) {
-            const v = bilerp(grid, cols, rows, gx, gy);
+            let v = bilerp(grid, cols, rows, gx, gy);
+            if (squallSheet && Math.abs(lat - frBand.cLat) < 4.4 && Math.abs(lon - frBand.cLon) < 6.8) {
+              const band = M.squallOffset(lon, lat, frBand);
+              const ga = (band.along - squallSheet.along0) / squallSheet.da;
+              const gl = (band.lead - squallSheet.lead0) / squallSheet.dl;
+              if (ga >= 0 && gl >= 0 && ga <= squallSheet.na - 1 && gl <= squallSheet.nl - 1) {
+                v = bilerp(squallSheet.values, squallSheet.nl, squallSheet.na, gl, ga);
+              }
+            }
             const c = M.color(v);
             const aa = c[3] / 255;
             const ba = A / 255;
@@ -696,43 +737,9 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(off, 0, 0, size.x, size.y);
-      if (state.layers.rain) drawSquallCores(ctx, p, field);
       if (state.layers.iso) drawIsolines(ctx, grid, cols, rows, west, south, east, north);
       drawSystems(ctx, p, field, west, south, east, north);
     });
-  }
-
-  function drawSquallCores(ctx, p, field) {
-    const fr = field.squall;
-    if (!fr || fr.amp < 0.08 || p.sql < 3) return;
-    const ax = -fr.ny;
-    const ay = fr.ex;
-    const out = M.gridOut();
-    const leads = [-16, -7, 0, 8, 16];
-    ctx.save();
-    for (let s = -fr.halfKm; s <= fr.halfKm + 0.1; s += 15) {
-      const norm = s / fr.halfKm;
-      const bow = fr.bowKm * (1 - Math.min(1, norm * norm));
-      for (let k = 0; k < leads.length; k++) {
-        const lead = leads[k];
-        const east = ax * s + fr.ex * (bow + lead);
-        const north = ay * s + fr.ny * (bow + lead);
-        const lon = fr.cLon + east / (111 * fr.cos);
-        const lat = fr.cLat + north / 111;
-        const r = M.rain(lon, lat, p, field, { wind: false, out: out });
-        if (r.total > state.gridMax.mm) state.gridMax = { mm: r.total, lon: lon, lat: lat };
-        const c = M.color(r.total);
-        if (c[3] < 24) continue;
-        const pt = toScreen(lon, lat);
-        const edge = toScreen(lon, lat + 0.14);
-        const rad = Math.max(4.4, Math.abs(pt[1] - edge[1]) * 0.55);
-        ctx.beginPath();
-        ctx.fillStyle = "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + Math.min(0.94, c[3] / 255) + ")";
-        ctx.arc(pt[0], pt[1], rad, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-    ctx.restore();
   }
 
   function toScreen(lon, lat) {
@@ -764,17 +771,58 @@
     ctx.setLineDash([]);
   }
   function ink() { return state.basemap === "dark" ? "#f4efe6" : "#1c1914"; }
+  const labelQueue = [];
   function labelAt(ctx, lon, lat, text, opt) {
     const s = toScreen(lon, lat);
     if (s[0] < -40 || s[1] < -20 || s[0] > map.getSize().x + 40 || s[1] > map.getSize().y + 20) return;
-    const size = (opt && opt.size) || 12;
-    const weight = (opt && opt.weight) || 600;
-    ctx.font = weight + " " + size + "px PingFang SC, WenQuanYi Micro Hei, Microsoft YaHei, sans-serif";
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = state.basemap === "dark" ? "rgba(8,10,12,.8)" : "rgba(255,255,255,.92)";
-    ctx.strokeText(text, s[0] + 6, s[1] - 6);
-    ctx.fillStyle = ink();
-    ctx.fillText(text, s[0] + 6, s[1] - 6);
+    labelQueue.push({
+      x: s[0] + 6,
+      y: s[1] - 6,
+      text: text,
+      size: (opt && opt.size) || 12,
+      weight: (opt && opt.weight) || 600,
+      priority: (opt && opt.priority) || 1,
+      strong: !!(opt && opt.strong)
+    });
+  }
+  function flushLabels(ctx) {
+    if (!labelQueue.length) return;
+    labelQueue.sort(function (a, b) { return b.priority - a.priority; });
+    const placed = [];
+    ctx.textAlign = "left";
+    ctx.lineJoin = "round";
+    for (let i = 0; i < labelQueue.length; i++) {
+      const lab = labelQueue[i];
+      let x = lab.x;
+      let y = lab.y;
+      const nearX = lab.strong ? 78 : 62;
+      const nearY = lab.strong ? 26 : 20;
+      for (let n = 0; n < 7; n++) {
+        let hit = false;
+        for (let k = 0; k < placed.length; k++) {
+          const p = placed[k];
+          if (Math.abs(p.x - x) < nearX && Math.abs(p.y - y) < nearY) { hit = true; break; }
+        }
+        if (!hit) break;
+        y -= 18;
+        x += n % 2 ? 14 : -8;
+      }
+      placed.push({ x: x, y: y });
+      ctx.font = lab.weight + " " + lab.size + "px PingFang SC, WenQuanYi Micro Hei, Microsoft YaHei, sans-serif";
+      ctx.lineWidth = lab.strong ? 7 : 3.5;
+      ctx.strokeStyle = "rgba(255,252,248,.96)";
+      ctx.strokeText(lab.text, x, y);
+      if (lab.strong) {
+        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = "rgba(24,14,12,.9)";
+        ctx.strokeText(lab.text, x, y);
+        ctx.fillStyle = lab.text === "阵风锋" ? "#163044" : "#9d1024";
+      } else {
+        ctx.fillStyle = ink();
+      }
+      ctx.fillText(lab.text, x, y);
+    }
+    labelQueue.length = 0;
   }
 
   function fillPath(ctx, points, color) {
@@ -833,6 +881,7 @@
   }
 
   function drawSystems(ctx, p, field, west, south, east, north) {
+    labelQueue.length = 0;
     const geo = M.geometry(p, field);
     const dark = state.basemap === "dark";
     if (state.layers.topo) {
@@ -882,14 +931,14 @@
       drawShearTicks(ctx, geo.shear);
       if (geo.shear.length) labelAt(ctx, geo.shear[Math.floor(geo.shear.length / 2)][0], geo.shear[Math.floor(geo.shear.length / 2)][1], "切变线");
       if (geo.gust && geo.gust.length > 2) {
-        haloStroke(ctx, geo.gust, "#4e6272", 1.55, [7, 5]);
-        const g = geo.gust[Math.floor(geo.gust.length * 0.82)];
-        labelAt(ctx, g[0], g[1], "阵风锋");
+        haloStroke(ctx, geo.gust, "#24384a", 2.6, [9, 5]);
+        const g = geo.gust[Math.floor(geo.gust.length * 0.22)];
+        labelAt(ctx, g[0] + 0.95, g[1] - 0.15, "阵风锋", { size: 17, weight: 800, priority: 90, strong: true });
       }
       if (geo.squall && geo.squall.length > 2) {
-        haloStroke(ctx, geo.squall, "#d7263d", 2.8);
-        const a = geo.squall[Math.floor(geo.squall.length * 0.7)];
-        labelAt(ctx, a[0], a[1], "飑线");
+        haloStroke(ctx, geo.squall, "#b01028", 4.4);
+        const a = geo.squall[Math.floor(geo.squall.length * 0.78)];
+        labelAt(ctx, a[0] - 0.85, a[1] + 0.45, "飑线", { size: 20, weight: 800, priority: 100, strong: true });
       }
       haloStroke(ctx, geo.cold, "#2f6fdb", 2.2);
       drawFrontSymbols(ctx, geo.cold, "cold");
@@ -928,6 +977,7 @@
       labelAt(ctx, mid[0], mid[1], "低空急流");
     }
     if (state.layers.wind) drawBarbs(ctx, p, field, west, south, east, north);
+    flushLabels(ctx);
   }
 
   function drawFrontSymbols(ctx, points, kind) {

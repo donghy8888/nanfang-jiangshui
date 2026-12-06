@@ -861,6 +861,7 @@
       halfKm: 145 + (p.sql / 100) * 95,
       bowKm: smoothstep(48, 88, p.sql) * timing.shape * 36,
       gustKm: 20 + (p.sql / 100) * 12,
+      cellDrift: 18 + (p.sql / 100) * 8,
       amp: amp,
       support: support,
       shape: timing.shape,
@@ -879,6 +880,15 @@
     const norm = along / fr.halfKm;
     const bow = fr.bowKm * (1 - Math.min(1, norm * norm));
     return { along: along, lead: fwd - bow };
+  }
+
+  function squallPoint(fr, along, lead) {
+    const norm = along / (fr.halfKm || 1);
+    const bow = fr.bowKm * (1 - Math.min(1, norm * norm));
+    const fwd = bow + lead;
+    const east = -fr.ny * along + fr.ex * fwd;
+    const north = fr.ex * along + fr.ny * fwd;
+    return [fr.cLon + east / (111 * fr.cos), fr.cLat + north / 111];
   }
 
   function squallPolyline(fr, aheadKm) {
@@ -994,7 +1004,10 @@
     if (h < spawn) return 0;
     const dx = x - (ix + 0.5);
     const dy = y - (iy + 0.5);
-    return Math.exp(-(dx * dx + dy * dy) * 9) * (0.55 + 0.45 * hash(ix, iy, 8 + (salt || 0)));
+    const r2 = dx * dx + dy * dy;
+    const core = Math.exp(-r2 * 16);
+    const fringe = Math.exp(-r2 * 2.2) * 0.2;
+    return (core + fringe) * (0.55 + 0.45 * hash(ix, iy, 8 + (salt || 0)));
   }
 
   function valueNoise(x, y, salt) {
@@ -1444,11 +1457,17 @@
     if (fr && fr.amp > 0.02) {
       const off = squallOffset(lon, lat, fr);
       squallLead = off.lead;
-      squallTaper = smoothstep(fr.halfKm, fr.halfKm * 0.72, Math.abs(off.along));
-      const core = Math.exp(-0.5 * Math.pow(off.lead / 12, 2));
-      const trail = off.lead < 0 ? Math.exp(-0.5 * Math.pow(off.lead / 26, 2)) * 0.16 : 0;
-      const cores = 0.32 + 0.68 * beads(off.along * 0.085 + j.bead);
-      parts.squall = (core * cores + trail) * squallTaper * fr.amp * 72;
+      squallTaper = smoothstep(fr.halfKm, fr.halfKm * 0.78, Math.abs(off.along));
+      const alongN = off.along / fr.halfKm;
+      const flank = 0.78 + 0.22 * smoothstep(-0.15, 0.9, -alongN);
+      const cell = off.along - field.t * (fr.cellDrift || 20);
+      const hump = Math.exp(-0.5 * Math.pow((cell + 30) / 78, 2));
+      const ripple = 0.72 + 0.28 * hump;
+      const core = Math.exp(-0.5 * Math.pow(off.lead / 22, 2));
+      const notch = Math.exp(-0.5 * Math.pow((off.lead + 34) / 9, 2));
+      const strato = off.lead < -38 ? Math.exp(-0.5 * Math.pow((off.lead + 70) / 28, 2)) * 0.32 : 0;
+      const cross = Math.max(0, core * (1 - 0.78 * notch) + strato);
+      parts.squall = cross * squallTaper * flank * ripple * fr.amp * 70;
       parts.conv *= 1 - Math.min(0.88, fr.amp);
     }
 
@@ -1528,7 +1547,7 @@
     parts.shear *= tex;
     parts.vortex *= tex;
     parts.llj *= tex;
-    parts.squall *= tex;
+    parts.squall *= (0.78 + 0.22 * clamp(echo / 1.15, 0, 1)) * lifeK;
     parts.conv *= tex;
     parts.topo *= tex;
     parts.sthEdge *= tex;
@@ -1864,6 +1883,8 @@
     clockLabel: clockLabel,
     seasonName: seasonName,
     dominantLabel: dominantLabel,
-    physicsOf: physicsOf
+    physicsOf: physicsOf,
+    squallOffset: squallOffset,
+    squallPoint: squallPoint
   };
 });
