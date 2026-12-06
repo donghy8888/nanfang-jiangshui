@@ -747,61 +747,6 @@
     labelQueue.length = 0;
   }
 
-  function fillPath(ctx, points, color) {
-    if (!pathOf(ctx, points)) return;
-    ctx.fillStyle = color;
-    ctx.fill();
-  }
-  function chevrons(ctx, points, color) {
-    if (!points || points.length < 8) return;
-    ctx.fillStyle = color;
-    const every = Math.max(6, Math.floor(points.length / 9));
-    for (let i = every; i < points.length - 2; i += every) {
-      const a = toScreen(points[i][0], points[i][1]);
-      const b = toScreen(points[Math.max(0, i - 2)][0], points[Math.max(0, i - 2)][1]);
-      const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
-      ctx.beginPath();
-      ctx.moveTo(a[0] + Math.cos(ang) * 2, a[1] + Math.sin(ang) * 2);
-      ctx.lineTo(a[0] - Math.cos(ang - 0.5) * 10, a[1] - Math.sin(ang - 0.5) * 10);
-      ctx.lineTo(a[0] - Math.cos(ang + 0.5) * 10, a[1] - Math.sin(ang + 0.5) * 10);
-      ctx.fill();
-    }
-  }
-  function drawShearTicks(ctx, points) {
-    if (!points || points.length < 4) return;
-    ctx.strokeStyle = "#8a5a28";
-    ctx.lineWidth = 1.2;
-    for (let i = 2; i < points.length - 1; i += 3) {
-      const a = toScreen(points[i - 1][0], points[i - 1][1]);
-      const b = toScreen(points[i][0], points[i][1]);
-      const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
-      const px = -Math.sin(ang);
-      const py = Math.cos(ang);
-      ctx.beginPath();
-      ctx.moveTo(b[0] + px * 8, b[1] + py * 8);
-      ctx.lineTo(b[0] - px * 8, b[1] - py * 8);
-      ctx.stroke();
-    }
-  }
-  function drawVortexMark(ctx, v, label) {
-    ctx.beginPath();
-    ctx.strokeStyle = "#c0392b";
-    ctx.lineWidth = 1.8;
-    ctx.lineCap = "round";
-    const cos = Math.cos(v.lat * Math.PI / 180) || 0.8;
-    for (let i = 0; i <= 34; i++) {
-      const th = (i / 34) * Math.PI * 3.3;
-      const rad = 0.1 + (i / 34) * (0.55 + v.w * 0.45);
-      const lon = v.lon - (rad * Math.sin(th)) / cos;
-      const lat = v.lat + rad * Math.cos(th);
-      const s = toScreen(lon, lat);
-      if (i === 0) ctx.moveTo(s[0], s[1]);
-      else ctx.lineTo(s[0], s[1]);
-    }
-    ctx.stroke();
-    if (label) labelAt(ctx, v.lon, v.lat + 0.55, label);
-  }
-
   function drawSystems(ctx, p, field, west, south, east, north) {
     labelQueue.length = 0;
     const geo = M.geometry(p, field);
@@ -830,50 +775,6 @@
     }
     if (state.layers.wind) drawBarbs(ctx, p, field, west, south, east, north);
     flushLabels(ctx);
-  }
-
-  function drawFrontSymbols(ctx, points, kind) {
-    if (!points || points.length < 2) return;
-    let carry = 0;
-    let n = 0;
-    const spacing = 26;
-    for (let i = 1; i < points.length; i++) {
-      const a = toScreen(points[i - 1][0], points[i - 1][1]);
-      const b = toScreen(points[i][0], points[i][1]);
-      const dx = b[0] - a[0], dy = b[1] - a[1];
-      const len = Math.hypot(dx, dy) || 1;
-      let dist = spacing - carry;
-      while (dist < len) {
-        const t = dist / len;
-        const x = a[0] + dx * t, y = a[1] + dy * t;
-        const ang = Math.atan2(dy, dx);
-        const px = -Math.sin(ang), py = Math.cos(ang);
-        if (kind === "cold") {
-          ctx.beginPath();
-          ctx.fillStyle = "#2f6fdb";
-          ctx.moveTo(x + px * 8, y + py * 8);
-          ctx.lineTo(x + Math.cos(ang) * 5, y + Math.sin(ang) * 5);
-          ctx.lineTo(x - Math.cos(ang) * 5, y - Math.sin(ang) * 5);
-          ctx.fill();
-        } else if (n % 2 === 0) {
-          ctx.beginPath();
-          ctx.fillStyle = "#2f6fdb";
-          ctx.moveTo(x - px * 7, y - py * 7);
-          ctx.lineTo(x + Math.cos(ang) * 4, y + Math.sin(ang) * 4);
-          ctx.lineTo(x - Math.cos(ang) * 4, y - Math.sin(ang) * 4);
-          ctx.fill();
-        } else {
-          ctx.beginPath();
-          ctx.fillStyle = "#c0392b";
-          ctx.arc(x + px * 4, y + py * 4, 4.5, Math.atan2(py, px) - 1.2, Math.atan2(py, px) + 1.2);
-          ctx.fill();
-        }
-        n += 1;
-        dist += spacing;
-      }
-      carry = len - (dist - spacing);
-      if (carry < 0) carry = 0;
-    }
   }
 
   function drawBarbs(ctx, p, field, west, south, east, north) {

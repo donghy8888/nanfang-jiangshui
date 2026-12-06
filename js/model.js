@@ -81,7 +81,7 @@
   const R_UP = 1 / (40 * 86400);
   const NU = 1.1e5;
   const TAU = 14 * 86400;
-  const U_BAR = 6;
+  const U_BAR = 9;
   const STEP_H = 6;
   const SEASON_HOURS = 122 * 24;
   const SOR_N = 30;
@@ -281,7 +281,7 @@
       }
     }
     for (let k = 0; k < N; k++) {
-      landMode[k] *= 8.5e5;
+      landMode[k] *= 5.4e5;
       psiCstar[k] += landMode[k];
     }
     for (let j = 1; j < NJ - 1; j++) {
@@ -373,7 +373,24 @@
         const dqc = -MU * dPsiC;
         dest1[k] += -dqc;
         dest2[k] += dqc;
-        void pullT;
+      }
+    }
+  }
+
+  function imposeMeanFlow(psiT, psiC) {
+    zonalMean(psiT, zrowT);
+    zonalMean(psiTstar, zrowTs);
+    zonalMean(psiC, zrowC);
+    zonalMean(psiCstar, zrowCs);
+    const a = Math.min(0.08, DT / (3.5 * 86400));
+    for (let j = 0; j < NJ; j++) {
+      const addT = a * (zrowTs[j] - zrowT[j]);
+      const addC = a * (zrowCs[j] - zrowC[j]);
+      if (addT === 0 && addC === 0) continue;
+      for (let i = 0; i < NI; i++) {
+        const k = idx(i, j);
+        psiT[k] += addT;
+        psiC[k] += addC;
       }
     }
   }
@@ -461,7 +478,7 @@
     }
   }
 
-  function dynamics(q1, q2, psiT, psiC, moist, month) {
+  function dynamics(q1, q2, psiT, psiC, moist, month, hour) {
     rates(q1, q2, psiT, psiC, tend1, tend2, moist);
     for (let k = 0; k < N; k++) {
       q1a[k] = q1[k] + DT * tend1[k];
@@ -479,32 +496,34 @@
     sponge(q1, q2);
     invert(q1, q2, psiT, psiC);
     for (let k = 0; k < N; k++) {
-      if (!Number.isFinite(psiT[k]) || !Number.isFinite(psiC[k]) || Math.abs(q1[k]) > 5e-4) {
+      if (!Number.isFinite(psiT[k]) || !Number.isFinite(psiC[k]) || !Number.isFinite(q1[k]) || !Number.isFinite(q2[k])) {
         psiT[k] = psiTstar[k];
         psiC[k] = psiCstar[k];
         q1[k] = q1star[k];
         q2[k] = q2star[k];
       }
     }
+    imposeMeanFlow(psiT, psiC);
     fillLayers(psiT, psiC);
     windsInto(psiT, psiC, u1w, v1w, u2w, v2w);
     let hot = false;
     for (let k = 0; k < N; k++) {
-      if (Math.hypot(u1w[k], v1w[k]) > 32 || Math.hypot(u2w[k], v2w[k]) > 42) {
-        q1[k] = 0.35 * q1[k] + 0.65 * q1star[k];
-        q2[k] = 0.35 * q2[k] + 0.65 * q2star[k];
+      if (Math.hypot(u1w[k], v1w[k]) > 48 || Math.hypot(u2w[k], v2w[k]) > 60) {
+        q1[k] = q1star[k];
+        q2[k] = q2star[k];
         hot = true;
       }
     }
     if (hot) {
       invert(q1, q2, psiT, psiC);
+      imposeMeanFlow(psiT, psiC);
       fillLayers(psiT, psiC);
       windsInto(psiT, psiC, u1w, v1w, u2w, v2w);
     }
     for (let j = 1; j < NJ - 1; j++) {
       for (let i = 1; i < NI - 1; i++) zeta[idx(i, j)] = lap(p1buf, i, j);
     }
-    advectMoist(moist, month);
+    advectMoist(moist, month, hour || 0);
   }
 
   function sponge(q1, q2) {
@@ -520,7 +539,12 @@
     }
   }
 
-  function rainAtCell(i, j, moist) {
+  function afternoon(hour) {
+    const x = ((hour % 24) + 24) % 24 - 15.5;
+    return Math.exp(-(x * x) / (2 * 3.4 * 3.4));
+  }
+
+  function rainAtCell(i, j, moist, month, hour) {
     const k = idx(i, j);
     if (i < 1 || j < 1 || i > NI - 2 || j > NJ - 2) return { syn: 0, oro: 0, total: 0 };
     const zE = zeta[k + 1] || zeta[k];
@@ -531,14 +555,23 @@
     const up = -(u1w[k] * gradX[k] + v1w[k] * gradY[k]);
     const oro = Math.max(0, up) * 70000;
     const q = clamp(moist[k], 0, 1.2);
-    const qPow = Math.pow(q, 2.2);
+    const qPow = Math.pow(q, 1.7);
+    const lat = latOf(j);
+    const Ts = climTemp(lat, month || 7, sea[k] ? true : false);
+    const Tu = tAloft(lat, month || 7);
+    const warmCol = smoothstep(8, 18, Ts - Tu) * smoothstep(15, 26, Ts);
+    const day = afternoon(hour || 0);
+    const vort = Math.max(0, zeta[k]) / 1.15e-5;
+    const lift = Math.max(0, pva) / PVA_REF + oro * 0.55 + vort;
     const syn = qPow * pile(Math.max(0, pva) / PVA_REF) * SYN_K;
     const hill = qPow * pile(oro) * ORO_K;
-    const total = compress(Math.max(0, syn + hill));
-    return { syn: syn, oro: hill, total: total };
+    const juicy = smoothstep(0.62, 0.92, q) * smoothstep(1.15, 2.1, lift);
+    const buoy = warmCol * (0.25 + 0.75 * day) * qPow * pile(lift) * 24 + warmCol * day * juicy * 22;
+    const total = compress(Math.max(0, syn + hill + buoy));
+    return { syn: syn + buoy, oro: hill, total: total };
   }
 
-  function advectMoist(moist, month) {
+  function advectMoist(moist, month, hour) {
     for (let j = 0; j < NJ; j++) {
       const lat = latOf(j);
       const cos = Math.cos(lat * Math.PI / 180) || 0.7;
@@ -554,12 +587,12 @@
         if (sea[k]) {
           const sst = climTemp(lat, month, true);
           const qsat = 0.55 + 0.5 * smoothstep(18, 29, sst);
-          qq += (qsat - qq) * (DT / (14 * 3600));
+          qq += (qsat - qq) * (DT / (26 * 3600));
         } else {
-          const qland = 0.16 + 0.28 * (1 - smoothstep(24, 46, lat));
-          qq += (qland - qq) * (DT / (90 * 3600));
+          const qland = 0.04 + 0.5 * smoothstep(50, 27, lat);
+          qq += (qland - qq) * (DT / (70 * 3600));
         }
-        const rr = rainAtCell(i, j, moist);
+        const rr = rainAtCell(i, j, moist, month, hour);
         qq *= Math.exp(-rr.total * (DT / 3600) / 32);
         if (i < 2 && v > 0.4) qq = Math.max(qq, 0.55 + 0.3 * smoothstep(18, 28, climTemp(lat, month, true)));
         moistWork[k] = clamp(qq, 0, 1.15);
@@ -662,7 +695,7 @@
         meanR[k] = accR[k] / STEP_H;
         meanO[k] = accO[k] / STEP_H;
       } else {
-        const rr = rainAtCell(i, j, live.moist);
+        const rr = rainAtCell(i, j, live.moist, date.month, date.hour);
         rain[k] = rr.total;
         rainO[k] = Math.min(rr.total, Math.max(0, rr.oro));
         meanR[k] = rr.total;
@@ -692,8 +725,8 @@
   const peakR = new Float32Array(N);
 
   function step6h() {
-    const tNext = (cache.states.length) * STEP_H;
-    const month = dateOf(tNext).month;
+    const t0 = (cache.states.length - 1) * STEP_H;
+    const month = dateOf(Math.max(0, t0)).month;
     if (month !== live.month) {
       rebuildTarget(month);
       live.month = month;
@@ -703,14 +736,17 @@
     peakR.fill(0);
     const dh = DT / 3600;
     for (let s = 0; s < SUBS; s++) {
-      dynamics(live.q1, live.q2, live.psiT, live.psiC, live.moist, live.month);
+      const hour = t0 + s * dh;
+      dynamics(live.q1, live.q2, live.psiT, live.psiC, live.moist, live.month, hour);
       for (let j = 1; j < NJ - 1; j++) {
         for (let i = 1; i < NI - 1; i++) {
           const k = idx(i, j);
-          const rr = rainAtCell(i, j, live.moist);
-          accR[k] += rr.total * dh;
-          accO[k] += Math.min(rr.total, Math.max(0, rr.oro)) * dh;
-          if (rr.total > peakR[k]) peakR[k] = rr.total;
+          const rr = rainAtCell(i, j, live.moist, live.month, hour);
+          const rate = Number.isFinite(rr.total) ? Math.min(rr.total, 140) : 0;
+          const oro = Number.isFinite(rr.oro) ? Math.max(0, rr.oro) : 0;
+          accR[k] += rate * dh;
+          accO[k] += Math.min(rate, oro) * dh;
+          if (rate > peakR[k]) peakR[k] = rate;
         }
       }
     }
@@ -878,9 +914,6 @@
 
   function geometry() {
     return {
-      cold: [], meiyu: [], squall: [], gust: [], trough: [], troughContours: [],
-      shear: [], sth588: [], sth592: [], sthCenter: null, sthWest: null,
-      jet: [], ncJet: [], ncBand: [], vortices: [], mongo: null, coldVortex: null,
       qinhuai: QINHUAI,
       topo: TOPO.map(function (z) { return { name: z.name, lon: z.lon, lat: z.lat, rx: z.sx * 0.72, ry: z.sy * 0.72 }; })
     };
