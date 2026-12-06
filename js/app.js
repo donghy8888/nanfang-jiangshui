@@ -160,7 +160,7 @@
 
     const note = document.createElement("p");
     note.className = "fine";
-    note.textContent = "理想化教学模型，不是数值预报，不含台风。同一次演算里拖动数值，格局跟着变；再按开始模拟，会换一组雨核和城市雨量。";
+    note.textContent = "理想化教学模型，不是数值预报，不含台风。雨由风、水汽和抬升算出来。拖动数值，场立刻变；再按开始模拟，会换一次演算，风和水汽继续演变。";
     ui.controls.appendChild(note);
   }
 
@@ -236,7 +236,7 @@
     if (state.presetId && M.PRESETS[state.presetId]) blurb.textContent = M.PRESETS[state.presetId].blurb;
     else blurb.textContent = "当前是自定义配置。数值会立刻反映到初始场；已经在播放时也会马上改变演变。";
     const season = document.getElementById("seasonNote");
-    if (season) season.textContent = "季节背景：" + M.seasonName(state.params.month) + "。月份只轻微改变水汽背景，具体雨带仍由上面的系统决定。";
+    if (season) season.textContent = "月份背景：" + M.seasonName(state.params.month) + "。月份决定气候温度和海面蒸发，不直接画雨带。";
   }
 
   function markCustom() { syncAllControls(); }
@@ -624,33 +624,6 @@
     return dst;
   }
 
-  function buildSquallSheet(p, field, fr) {
-    const along0 = -fr.halfKm - 18;
-    const along1 = fr.halfKm + 18;
-    const lead0 = -116;
-    const lead1 = 42;
-    const da = 12;
-    const dl = 8;
-    const na = Math.ceil((along1 - along0) / da) + 1;
-    const nl = Math.ceil((lead1 - lead0) / dl) + 1;
-    const values = new Float32Array(na * nl);
-    const sample = M.gridOut();
-    let max = 0;
-    let maxLon = fr.cLon;
-    let maxLat = fr.cLat;
-    for (let ia = 0; ia < na; ia++) {
-      const along = along0 + ia * da;
-      for (let il = 0; il < nl; il++) {
-        const lead = lead0 + il * dl;
-        const ll = M.squallPoint(fr, along, lead);
-        const r = M.rain(ll[0], ll[1], p, field, { wind: false, out: sample });
-        values[ia * nl + il] = r.total;
-        if (r.total > max) { max = r.total; maxLon = ll[0]; maxLat = ll[1]; }
-      }
-    }
-    return { along0: along0, lead0: lead0, da: da, dl: dl, na: na, nl: nl, values: values, max: max, maxLon: maxLon, maxLat: maxLat };
-  }
-
   function drawMap(p, field) {
     rain.paint(function (canvas, dpr) {
       const ctx = canvas.getContext("2d");
@@ -680,12 +653,6 @@
       const stride = coarse ? 3 : 2;
       const ow = Math.max(2, Math.ceil(size.x / stride));
       const oh = Math.max(2, Math.ceil(size.y / stride));
-      const frBand = field.squall;
-      const squallOn = !!(state.layers.rain && frBand && frBand.amp > 0.12 && p.sql > 8);
-      const squallSheet = squallOn ? buildSquallSheet(p, field, frBand) : null;
-      if (squallSheet && squallSheet.max > state.gridMax.mm) {
-        state.gridMax = { mm: squallSheet.max, lon: squallSheet.maxLon, lat: squallSheet.maxLat };
-      }
       if (!drawMap.scratch) drawMap.scratch = document.createElement("canvas");
       const off = drawMap.scratch;
       off.width = ow;
@@ -707,15 +674,7 @@
             R = 64; G = 138; B = 186;
           }
           if (state.layers.rain) {
-            let v = bilerp(grid, cols, rows, gx, gy);
-            if (squallSheet && Math.abs(lat - frBand.cLat) < 4.4 && Math.abs(lon - frBand.cLon) < 6.8) {
-              const band = M.squallOffset(lon, lat, frBand);
-              const ga = (band.along - squallSheet.along0) / squallSheet.da;
-              const gl = (band.lead - squallSheet.lead0) / squallSheet.dl;
-              if (ga >= 0 && gl >= 0 && ga <= squallSheet.na - 1 && gl <= squallSheet.nl - 1) {
-                v = bilerp(squallSheet.values, squallSheet.nl, squallSheet.na, gl, ga);
-              }
-            }
+            const v = bilerp(grid, cols, rows, gx, gy);
             const c = M.color(v);
             const aa = c[3] / 255;
             const ba = A / 255;
@@ -1181,7 +1140,8 @@
     document.getElementById("placeMeta").textContent = (pt.prov || "选点") + (pt.region ? " · " + pt.region : "") + "  " + pt.lat.toFixed(2) + "°N " + pt.lon.toFixed(2) + "°E";
     document.getElementById("placeMm").textContent = full.total.toFixed(1);
     const cat = document.getElementById("placeCat");
-    cat.textContent = M.category(full.total);
+    const kind = full.ptype && full.ptype !== "rain" && full.total >= 0.15 ? M.typeLabel(full.ptype) + " · " : "";
+    cat.textContent = kind + M.category(full.total);
     const col = M.color(Math.max(full.total, 0.4));
     cat.style.background = full.total < 0.1 ? "#d7d1c6" : "rgb(" + col[0] + "," + col[1] + "," + col[2] + ")";
     document.getElementById("placeWind").textContent = "示意风 " + M.windText(full.wind.u, full.wind.v);
@@ -1190,9 +1150,14 @@
     if (locusName) locusName.textContent = pt.name;
     if (locusMm) locusMm.textContent = full.total.toFixed(1) + " 毫米/小时";
     const why = document.getElementById("placeWhy");
+    const typeNote = full.ptype === "freezing"
+      ? "近地面低于 0°C，中层偏暖，所以是冻雨。"
+      : full.ptype === "snow"
+        ? "整层偏冷，落下来的是雪。"
+        : "";
     why.textContent = full.total < 0.1
-      ? "这里目前几乎没有降水。"
-      : "主导系统是" + M.dominantLabel(full.dominant) + (full.suppress > 0.45 ? "，同时受到副高主体抑制。" : "。");
+      ? "这里目前几乎没有降水。" + (full.suppress > 0.45 ? " 高压内部气流是散开的。" : "")
+      : "主要是" + M.dominantLabel(full.dominant) + "。" + typeNote + (full.suppress > 0.45 ? " 同时靠近高压内部，抬升受抑。" : "");
     const entries = M.PART_LABELS.map(function (pair) {
       return { key: pair[0], label: pair[1], v: full.parts[pair[0]] || 0 };
     }).filter(function (d) { return d.v >= 0.15; }).sort(function (a, b) { return b.v - a.v; });
@@ -1286,6 +1251,7 @@
       const c = SOUTH_CITIES[i];
       if (c.tier <= 2) points.push(c);
     }
+    if (field.troughOn == null) M.geometry(p, field);
     const story = M.summarize(p, field, points);
     state.story = story;
     setText(ui.storyTitle, story.headline);
@@ -1302,18 +1268,15 @@
       where = nearest ? nearest.name + "附近" : g.lat.toFixed(1) + "°N";
       setText(ui.maxBadge, "画面最大 " + g.mm.toFixed(1) + " 毫米/小时 · " + where);
     }
-    const stage = field.life == null ? "" : (field.life > 0.82 ? "旺盛" : field.life > 0.48 ? "维持" : "衰减");
-    let sqlBit = "";
-    if (p.sql > 5 && field.squall) {
-      const fr = field.squall;
-      sqlBit = fr.amp > 0.08
-        ? " · 飑线 " + fr.cLon.toFixed(1) + "°E"
-        : (fr.age < 0 ? " · 飑线午后" : " · 飑线已减弱");
-    }
-    setText(ui.facts,
-      "冷锋 " + field.frontLat.toFixed(1) + "°N · 梅雨锋 " + field.meiyuLat.toFixed(1) + "°N · 南支槽 " +
-      field.troughLon.toFixed(1) + "°E · 副高西脊 " + field.sthWest.toFixed(1) + "°E · 低涡 " +
-      field.vortices[0].lon.toFixed(1) + "°E" + sqlBit + (stage ? " · 雨势" + stage : ""));
+    const stage = field.life == null ? "" : (field.life > 0.9 ? "水汽足" : field.life > 0.55 ? "水汽尚可" : "水汽下降");
+    const bits = [];
+    if (field.troughOn) bits.push("南支槽 " + field.troughLon.toFixed(1) + "°E");
+    if (field.squallOn) bits.push("窄辐合线");
+    else if (field.meiyuOn) bits.push("气流相遇 " + field.coldEdge.toFixed(1) + "°N");
+    else if (field.frontOn) bits.push("冷风前缘 " + field.coldEdge.toFixed(1) + "°N");
+    if (field.highOn) bits.push("副高西缘 " + field.sthWest.toFixed(1) + "°E");
+    if (stage) bits.push(stage);
+    setText(ui.facts, bits.join(" · ") || "当前风场里没有需要标注的槽或锋");
   }
 
   function updateChrome() {
@@ -1351,7 +1314,7 @@
       }
     }
     const note = document.getElementById("seasonNote");
-    if (note) setText(note, "季节背景：" + M.seasonName(state.params.month) + "。它只轻微改水汽，雨带位置仍由各系统的数值决定。");
+    if (note) setText(note, "月份背景：" + M.seasonName(state.params.month) + "。它决定气候温度和海面蒸发，雨仍要看风、水汽和抬升。");
   }
 
   function startFresh() {
@@ -1466,22 +1429,13 @@
   }
 
   function updateGroupStatus(p, field) {
+    if (field.troughOn == null) M.geometry(p, field);
     const text = {
-      sth: "西脊 " + field.sthWest.toFixed(0) + "°E",
-      cold: "锋 " + field.frontLat.toFixed(0) + "°N",
-      trough: "槽 " + field.troughLon.toFixed(0) + "°E",
-      meiyu: "雨带 " + field.meiyuLat.toFixed(0) + "°N",
-      conv: field.diurnalConv > 0.55 ? "午后雨团" : "此刻偏弱",
-      monsoon: field.nocturnal > 0.7 ? "夜间偏强" : "急流轴",
-      shear: "低涡 " + field.vortices[0].lon.toFixed(0) + "°E",
-      sql: (function () {
-        const fr = field.squall;
-        if (!fr || p.sql < 3) return "未设";
-        if (fr.amp < 0.08) return fr.age < 0 ? "午后起步" : "已减弱";
-        return fr.cLon.toFixed(0) + "°E " + fr.cLat.toFixed(0) + "°N";
-      })(),
-      north: "雨带 " + field.ncLat.toFixed(0) + "°N",
       moist: "水汽 " + Math.round(p.moisture),
+      wind: field.squallOn ? "窄辐合" : field.frontOn || field.meiyuOn ? "冷风 " + field.coldEdge.toFixed(0) + "°N" : "暖湿风",
+      west: field.troughOn ? "槽 " + field.troughLon.toFixed(0) + "°E" : "平直西风",
+      high: field.highOn ? "西缘 " + field.sthWest.toFixed(0) + "°E" : "偏弱",
+      ground: "抬升 " + Math.round(p.topo),
       clock: M.seasonName(p.month)
     };
     document.querySelectorAll("[data-status]").forEach(function (el) {

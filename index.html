@@ -33,7 +33,7 @@
         <div class="actions">
           <button id="startBtn" class="primary" type="button">开始模拟</button>
           <button id="pauseBtn" class="ghost" type="button">播放</button>
-          <p id="actionHint">先调系统，地图立刻变化。再按开始模拟：换一次演算，雨带随后移动、加强或减弱。</p>
+          <p id="actionHint">先调水汽、风和地形，地图立刻重画。再按开始模拟：风和水汽自己演变，雨跟着变。</p>
         </div>
       </aside>
       <section id="stage">
@@ -51,7 +51,7 @@
           <div id="maxBadge" class="glass">最大 —</div>
           <aside id="legend" class="glass">
             <div class="legend-title">小时雨强 <span>毫米/小时</span></div>
-            <p class="legend-note">100 以上是极端短时强降水</p>
+            <p class="legend-note">100 以上是极端短时强降水。冬半年近地面低于 0°C 且中层偏暖时，读数标成冻雨；整层都冷则是雪。</p>
             <div class="legend-body">
               <canvas id="legendBar" width="14" height="168"></canvas>
               <div id="legendTicks"></div>
@@ -61,10 +61,8 @@
               <li><i class="swatch scold"></i>冷锋</li>
               <li><i class="swatch smeiyu"></i>梅雨锋</li>
               <li><i class="swatch strough"></i>南支槽</li>
-              <li><i class="swatch sshear"></i>切变线</li>
               <li><i class="swatch ssquall"></i>飑线</li>
               <li><i class="swatch sgust"></i>阵风锋</li>
-              <li><i class="swatch svortex"></i>低涡</li>
               <li><i class="swatch sjet"></i>低空急流</li>
             </ul>
           </aside>
