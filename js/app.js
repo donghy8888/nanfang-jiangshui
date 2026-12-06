@@ -13,8 +13,8 @@
   SOUTH_CITIES.forEach(function (city) { CITY_BY_ID[city.id] = city; });
 
   const LAYERS = [
-    ["rain", "降水"], ["iso", "等值线"], ["systems", "系统"], ["jet", "急流"],
-    ["wind", "风"], ["cities", "城市"], ["rivers", "河流"], ["provinces", "省界"],
+    ["rain", "降水"], ["iso", "等值线"], ["systems", "系统"], ["jet", "550百帕"],
+    ["wind", "地面风"], ["cities", "城市"], ["rivers", "河流"], ["provinces", "省界"],
     ["qinhuai", "秦淮线"]
   ];
   const BASEMAPS = [
@@ -50,13 +50,13 @@
 
   const state = {
     params: M.normalize(M.DEFAULT_PARAMS),
-    duration: 72,
-    speed: 1,
+    duration: M.SEASON_HOURS,
+    speed: 2,
     t: 0,
-    playing: false,
-    phase: "idle",
-    started: false,
-    presetId: "meiyu",
+    playing: true,
+    phase: "playing",
+    started: true,
+    presetId: null,
     basemap: "terrain",
     layers: {
       rain: true, iso: false, systems: false, wind: false, jet: false,
@@ -119,48 +119,9 @@
   }
 
   function buildControls() {
-    const presets = document.createElement("div");
-    presets.className = "group";
-    presets.innerHTML = "<h2>形势</h2><p class='hint'>先选形势或拖动数值，地图立刻重画。按下开始模拟，才换一次新的演算并随时间演变。</p>";
-    const row = document.createElement("div");
-    row.className = "presets";
-    row.id = "presets";
-    Object.keys(M.PRESETS).forEach(function (id) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.textContent = M.PRESETS[id].label;
-      btn.dataset.id = id;
-      btn.addEventListener("click", function () { applyPreset(id); });
-      row.appendChild(btn);
-    });
-    const blurb = document.createElement("p");
-    blurb.id = "presetBlurb";
-    presets.appendChild(row);
-    presets.appendChild(blurb);
-    ui.controls.appendChild(presets);
-
-    M.CONTROLS.forEach(function (group) {
-      const box = document.createElement("section");
-      box.className = "group";
-      box.innerHTML =
-        "<button type='button' class='group-head' aria-expanded='false'>" +
-        "<span class='gt'><b>" + group.title + "</b><em data-status='" + group.id + "'></em></span>" +
-        "</button><div class='group-body'><p class='hint'>" + group.hint + "</p></div>";
-      const body = box.querySelector(".group-body");
-      group.items.forEach(function (item) { body.appendChild(controlRow(item)); });
-      if (group.id === "clock") {
-        body.appendChild(controlRow({ key: "duration", label: "模拟时长", min: 24, max: 120, step: 6, unit: "小时", special: "duration" }));
-      }
-      box.querySelector(".group-head").addEventListener("click", function () {
-        const open = box.classList.toggle("open");
-        this.setAttribute("aria-expanded", open ? "true" : "false");
-      });
-      ui.controls.appendChild(box);
-    });
-
-    const note = document.createElement("p");
-    note.className = "fine";
-    note.textContent = "理想化教学模型，不是数值预报，不含台风。雨由风、水汽和抬升算出来。拖动数值，场立刻变；再按开始模拟，会换一次演算，风和水汽继续演变。";
+    const note = document.createElement("div");
+    note.className = "group";
+    note.innerHTML = "<h2>六月至九月</h2><p class='hint'>打开页面就从六月初放到九月底。水汽、海面蒸发、地面的暖湿风和偏北风、550百帕的两支西风和副高，都随日期的气候背景变化，不用选形势。</p><p class='fine'>理想化教学模型，不是数值预报，不含台风。地面风负责水汽输送和地形抬升，550百帕的西风弯曲只通过高空辐散影响上升。</p>";
     ui.controls.appendChild(note);
   }
 
@@ -287,14 +248,14 @@
       bases.appendChild(btn);
     });
     const speeds = document.getElementById("speeds");
-    [0.5, 1, 2, 4, 8].forEach(function (s) {
+    [1, 2, 4].forEach(function (s) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.textContent = s + "×";
+      btn.textContent = s + "日/秒";
       btn.className = s === state.speed ? "on" : "";
       btn.addEventListener("click", function () {
         state.speed = s;
-        speeds.querySelectorAll("button").forEach(function (b) { b.classList.toggle("on", b.textContent === s + "×"); });
+        speeds.querySelectorAll("button").forEach(function (b) { b.classList.toggle("on", b.textContent === s + "日/秒"); });
       });
       speeds.appendChild(btn);
     });
@@ -909,31 +870,20 @@
       }
       haloStroke(ctx, geo.meiyu, "#7a4ea3", 2.4);
       drawFrontSymbols(ctx, geo.meiyu, "stationary");
-      if (geo.meiyu.length) labelAt(ctx, geo.meiyu[Math.floor(geo.meiyu.length * 0.62)][0], geo.meiyu[Math.floor(geo.meiyu.length * 0.62)][1], "梅雨锋");
+      if (geo.meiyu.length) labelAt(ctx, geo.meiyu[Math.floor(geo.meiyu.length * 0.62)][0], geo.meiyu[Math.floor(geo.meiyu.length * 0.62)][1], "辐合带");
       geo.vortices.forEach(function (v) { drawVortexMark(ctx, v, "低涡"); });
       if (geo.mongo) drawVortexMark(ctx, geo.mongo, "蒙古气旋");
       if (geo.coldVortex) drawVortexMark(ctx, geo.coldVortex, "冷涡");
     }
-    if (state.layers.jet && geo.ncJet && geo.ncJet.length > 2 && p.ncBand > 8) {
-      haloStroke(ctx, geo.ncJet, "#c47b2b", 1.4);
-      const tip = geo.ncJet[geo.ncJet.length - 1];
-      labelAt(ctx, tip[0], tip[1], "急流");
+    if (state.layers.jet && geo.ncJet && geo.ncJet.length > 2) {
+      haloStroke(ctx, geo.ncJet, "#3d7ea6", 2.2);
+      const mid = geo.ncJet[Math.floor(geo.ncJet.length * 0.55)];
+      labelAt(ctx, mid[0], mid[1], "中纬西风", { size: 15, weight: 750, priority: 40 });
     }
-    if (state.layers.jet && p.llj > 8 && geo.jet.length > 2) {
-      haloStroke(ctx, geo.jet, "#d0893a", 1.2 + p.llj / 28);
-      const a = geo.jet[geo.jet.length - 2];
-      const b = geo.jet[geo.jet.length - 1];
-      const sa = toScreen(a[0], a[1]);
-      const sb = toScreen(b[0], b[1]);
-      const ang = Math.atan2(sb[1] - sa[1], sb[0] - sa[0]);
-      ctx.beginPath();
-      ctx.fillStyle = "#d0893a";
-      ctx.moveTo(sb[0], sb[1]);
-      ctx.lineTo(sb[0] - Math.cos(ang - 0.4) * 12, sb[1] - Math.sin(ang - 0.4) * 12);
-      ctx.lineTo(sb[0] - Math.cos(ang + 0.4) * 12, sb[1] - Math.sin(ang + 0.4) * 12);
-      ctx.fill();
+    if (state.layers.jet && geo.jet && geo.jet.length > 2) {
+      haloStroke(ctx, geo.jet, "#d0893a", 2.4);
       const mid = geo.jet[Math.floor(geo.jet.length * 0.55)];
-      labelAt(ctx, mid[0], mid[1], "低空急流");
+      labelAt(ctx, mid[0], mid[1], "南支西风", { size: 15, weight: 750, priority: 50 });
     }
     if (state.layers.wind) drawBarbs(ctx, p, field, west, south, east, north);
     flushLabels(ctx);
@@ -1144,7 +1094,7 @@
     cat.textContent = kind + M.category(full.total);
     const col = M.color(Math.max(full.total, 0.4));
     cat.style.background = full.total < 0.1 ? "#d7d1c6" : "rgb(" + col[0] + "," + col[1] + "," + col[2] + ")";
-    document.getElementById("placeWind").textContent = "示意风 " + M.windText(full.wind.u, full.wind.v);
+    document.getElementById("placeWind").textContent = "地面风 " + M.windText(full.wind.u, full.wind.v);
     const locusName = document.getElementById("locusName");
     const locusMm = document.getElementById("locusMm");
     if (locusName) locusName.textContent = pt.name;
@@ -1173,7 +1123,7 @@
     if (!map.hasLayer(probeMarker)) probeMarker.addTo(map);
     probeMarker.setLatLng([pt.lat, pt.lon]);
     if (state.chartDirty && !state.interacting) {
-      state.series = M.series(p, pt.lon, pt.lat, state.duration, 1, state.seed);
+      state.series = M.series(p, pt.lon, pt.lat, state.duration, 24, state.seed);
       state.chartDirty = false;
     }
     drawChart(state.series, state.t, state.duration);
@@ -1279,27 +1229,51 @@
     setText(ui.facts, bits.join(" · ") || "当前风场里没有需要标注的槽或锋");
   }
 
+  let totalsByAmount = true;
+  function showTotals() {
+    const box = document.getElementById("seasonTotals");
+    if (!box) return;
+    if (state.phase === "done" || state.t >= state.duration - 1) state.totalsReady = true;
+    box.hidden = !state.totalsReady;
+    if (!state.totalsReady) return;
+    const rows = M.regionTotals();
+    if (!totalsByAmount) rows.sort(function (a, b) { return a.name.localeCompare(b.name, "zh"); });
+    const host = document.getElementById("totalsList");
+    if (!host) return;
+    const sig = rows.map(function (r) { return r.name + ":" + Math.round(r.mm); }).join("|") + (totalsByAmount ? "a" : "n");
+    if (host._sig === sig) return;
+    host._sig = sig;
+    let max = 1;
+    rows.forEach(function (r) { if (r.mm > max) max = r.mm; });
+    host.innerHTML = rows.map(function (r) {
+      const w = Math.max(6, r.mm / max * 100);
+      return "<div class='tot'><span>" + r.name + "</span><i><b style='width:" + w.toFixed(1) + "%'></b></i><em>" + Math.round(r.mm) + "</em></div>";
+    }).join("") || "<p class='fine'>还没有累计雨量。</p>";
+  }
+
   function updateChrome() {
     const phaseText = { idle: "待模拟", playing: "模拟中", paused: "已暂停", done: "模拟完成" };
     setText(ui.phase, phaseText[state.phase] || "待模拟");
     const phaseClass = "pill " + state.phase;
     if (ui.phase.className !== phaseClass) ui.phase.className = phaseClass;
-    setText(ui.clock, M.clockLabel(state.params, state.t));
-    setText(ui.lead, "T+" + state.t.toFixed(1) + " h");
-    setText(ui.scrubNow, "T+" + state.t.toFixed(1) + " h");
-    setText(ui.scrubEnd, state.duration + " h");
+    const when = M.clockLabel(null, state.t);
+    setText(ui.clock, when);
+    setText(ui.lead, when);
+    setText(ui.scrubNow, when);
+    setText(ui.scrubEnd, "9月30日");
     const durationMax = String(state.duration);
     if (ui.timeRange.max !== durationMax) ui.timeRange.max = durationMax;
     if (!state.scrubbing && document.activeElement !== ui.timeRange) {
       if (Math.abs(Number(ui.timeRange.value) - state.t) > 0.05) ui.timeRange.value = String(state.t);
     }
-    setText(ui.start, (state.started || state.phase === "done") ? "重新模拟" : "开始模拟");
-    setText(ui.pause, state.playing ? "暂停" : (state.phase === "done" ? "重播" : "播放"));
+    setText(ui.start, "再看一遍");
+    ui.start.hidden = state.phase !== "done";
+    setText(ui.pause, state.playing ? "暂停" : (state.phase === "done" ? "再看一遍" : "继续"));
     setText(ui.play, state.playing ? "Ⅱ" : "▶");
-    const playLabel = state.playing ? "暂停" : "播放";
+    const playLabel = state.playing ? "暂停" : (state.phase === "done" ? "再看一遍" : "继续");
     if (ui.play.getAttribute("aria-label") !== playLabel) ui.play.setAttribute("aria-label", playLabel);
     const tabPlay = document.getElementById("tabPlay");
-    if (tabPlay) setText(tabPlay, state.playing ? "暂停" : "开始");
+    if (tabPlay) setText(tabPlay, state.playing ? "暂停" : (state.phase === "done" ? "重播" : "继续"));
     const tag = document.getElementById("runTag");
     if (tag) setText(tag, state.run ? "第 " + state.run + " 次演算" : "预览");
     const season = document.getElementById("seasonNote");
@@ -1314,7 +1288,9 @@
       }
     }
     const note = document.getElementById("seasonNote");
-    if (note) setText(note, "月份背景：" + M.seasonName(state.params.month) + "。它决定气候温度和海面蒸发，雨仍要看风、水汽和抬升。");
+    const stamp = M.dateOf(state.t);
+    if (note) setText(note, "现在是" + M.seasonName(stamp.month) + "。海面蒸发和风都跟着日期变。");
+    showTotals();
   }
 
   function startFresh() {
@@ -1328,7 +1304,13 @@
     state.chartDirty = true;
     updateChrome();
     paintScene();
-    showToast("第 " + state.run + " 次演算。大形势照你的设置，雨核和各城雨量已重新抽取。");
+    state.totalsReady = false;
+    const box = document.getElementById("seasonTotals");
+    if (box) box.hidden = true;
+    const list = document.getElementById("totalsList");
+    if (list) list._sig = "";
+    M.watch(SOUTH_CITIES);
+    showToast("从六月初再看一遍。");
   }
   function togglePlay() {
     if (!state.playing && (state.phase === "done" || state.t >= state.duration - 0.05)) {
@@ -1346,6 +1328,14 @@
     updateChrome();
   }
 
+  const sortBtn = document.getElementById("sortTotals");
+  if (sortBtn) sortBtn.addEventListener("click", function () {
+    totalsByAmount = !totalsByAmount;
+    setText(sortBtn, totalsByAmount ? "按名称" : "按雨量");
+    const host = document.getElementById("totalsList");
+    if (host) host._sig = "";
+    showTotals();
+  });
   ui.start.addEventListener("click", startFresh);
   ui.pause.addEventListener("click", togglePlay);
   ui.play.addEventListener("click", togglePlay);
@@ -1356,7 +1346,11 @@
   ui.timeRange.addEventListener("input", function () {
     state.t = Number(ui.timeRange.value);
     state.dirty = true;
-    if (state.phase === "idle") state.phase = "paused";
+    if (state.t >= state.duration - 1) {
+      state.phase = "done";
+      state.playing = false;
+      state.totalsReady = true;
+    } else if (state.phase === "idle" || state.phase === "done") state.phase = "paused";
   });
   ui.timeRange.addEventListener("pointerup", function () { state.scrubbing = false; });
   ui.timeRange.addEventListener("change", function () { state.scrubbing = false; });
@@ -1387,8 +1381,8 @@
     const tag = document.activeElement && document.activeElement.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA") return;
     if (e.code === "Space") { e.preventDefault(); togglePlay(); }
-    if (e.code === "ArrowRight") { state.t = Math.min(state.duration, state.t + 1); state.dirty = true; }
-    if (e.code === "ArrowLeft") { state.t = Math.max(0, state.t - 1); state.dirty = true; }
+    if (e.code === "ArrowRight") { state.t = Math.min(state.duration, state.t + 24); state.dirty = true; }
+    if (e.code === "ArrowLeft") { state.t = Math.max(0, state.t - 24); state.dirty = true; }
   });
   window.addEventListener("resize", function () {
     map.invalidateSize();
@@ -1415,11 +1409,12 @@
     const dt = Math.min(0.12, (now - last) / 1000);
     last = now;
     if (state.playing && !state.scrubbing) {
-      state.t = Math.min(state.duration, state.t + dt * state.speed);
-      if (state.t >= state.duration - 0.02) {
+      state.t = Math.min(state.duration, state.t + dt * state.speed * 24);
+      if (state.t >= state.duration - 0.5) {
         state.t = state.duration;
         state.playing = false;
         state.phase = "done";
+        state.totalsReady = true;
       }
       state.dirty = true;
     }
@@ -1445,9 +1440,9 @@
   }
   function paintScene() {
     if (!map.getSize || map.getSize().x < 30) return;
-    const p = M.normalize(state.params);
     try {
-      const field = M.prepare(p, state.t, state.seed);
+      const field = M.prepare(state.t, state.seed);
+      const p = field.clim;
       drawMap(p, field);
       updateCities(p, field);
       updateInspector(p, field);
@@ -1464,7 +1459,7 @@
   buildLayers();
   buildInspector();
   drawLegend();
-  applyPreset("meiyu");
+  M.watch(SOUTH_CITIES);
   setBasemap("terrain");
   addVectors();
   addCities();

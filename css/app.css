@@ -361,6 +361,21 @@ button.ghost {
 #locus em { font-style: normal; color: var(--dim); font-size: 12px; }
 
 #tabbar { display: none; }
+#seasonTotals {
+  position: absolute; left: 12px; right: 12px; bottom: 12px;
+  max-height: min(52vh, 460px); z-index: 6;
+  display: flex; flex-direction: column; padding: 12px 12px 8px;
+}
+#seasonTotals[hidden] { display: none !important; }
+.totals-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.totals-head strong { font-size: 16px; }
+#sortTotals { min-height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: transparent; }
+#seasonTotals p { margin: 6px 0 8px; color: var(--muted); font-size: 13px; line-height: 1.4; }
+#totalsList { overflow: auto; -webkit-overflow-scrolling: touch; padding-bottom: 6px; }
+.tot { display: grid; grid-template-columns: 4.2em 1fr 4.2em; align-items: center; gap: 8px; min-height: 36px; }
+.tot span, .tot em { font-size: 15px; font-style: normal; font-variant-numeric: tabular-nums; }
+.tot i { display: block; height: 10px; background: rgba(255,255,255,.08); border-radius: 6px; }
+.tot b { display: block; height: 10px; border-radius: 6px; background: linear-gradient(90deg, #3aa0c8, #e2b15a 70%, #d24b4b); }
 #toast {
   position: absolute; left: 50%; bottom: 150px; transform: translateX(-50%);
   background: rgba(20, 16, 10, 0.92); color: var(--brass-2);
@@ -397,6 +412,7 @@ button.ghost {
   }
   #dock.open, #side.open { transform: none; }
   #timeline { left: 10px; right: 10px; bottom: calc(68px + env(safe-area-inset-bottom)); }
+  #seasonTotals { bottom: calc(68px + env(safe-area-inset-bottom)); left: 8px; right: 8px; }
   #legend { bottom: auto; top: 52px; width: 132px; }
   .legend-body { height: 120px; }
   #legendBar { height: 120px; }
