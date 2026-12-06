@@ -228,12 +228,13 @@
       coldReach: clamp(34.5 + 7 * mid - 3.2 * early + 1.2 * late, 24, 48),
       westSouth: clamp(48 + 34 * early + 22 * late, 0, 100),
       westMid: clamp(40 + 24 * mid, 0, 100),
-      trough: clamp(10 + 52 * early + 36 * late, 0, 100),
+      trough: clamp(36 + 28 * early + 16 * late, 0, 100),
       west: 40,
       troughLon: 96 + ((d * (2.6 + (j.drift || 0)) + (j.phase || 0)) % 26),
       high: clamp(34 + 52 * mid, 0, 100),
-      highWest: clamp(125 - 15 * mid + 4 * late, 104, 132),
-      highLat: clamp(18.2 + 7.2 * mid - 0.8 * early, 16, 30),
+      highWest: clamp(124 - 12 * mid + 4 * late, 108, 132),
+      highLat: clamp(21 + 8 * mid - 0.6 * early, 18, 32),
+      jetAxis: 25.4 + 2.8 * early - 5.0 * mid + 1.4 * late,
       southLat: 25.6 + 2.4 * mid,
       topo: 64,
       month: date.month,
@@ -255,21 +256,51 @@
     return { u: u2, v: v2, speed: Math.hypot(u2, v2) };
   }
 
+  function terrainBlock(lon, lat, u, v) {
+    let b = 0;
+    for (let i = 0; i < TOPO.length; i++) {
+      const z = TOPO[i];
+      const dx = (lon - z.lon) / z.sx;
+      const dy = (lat - z.lat) / z.sy;
+      const r2 = dx * dx + dy * dy;
+      if (r2 > 5.5) continue;
+      const toward = u * (z.lon - lon) + v * (z.lat - lat);
+      if (toward <= 0.4) continue;
+      b += Math.exp(-0.5 * r2) * Math.min(1, z.peak / 9) * Math.min(1, toward / 7);
+    }
+    return b;
+  }
+
   function surfaceWind(lon, lat, p) {
     const wk = p.warm / 100;
     const dir = p.warmDir / 100;
-    const southBand = smoothstep(17, 21, lat) * smoothstep(42, 32, lat);
-    const uWarm = 0.78 * (1 - 2 * dir);
-    const vWarm = 0.66 + 0.16 * (1 - dir);
-    let u = uWarm * wk * 12 * southBand;
-    let v = vWarm * wk * 10 * southBand;
-    const width = 2.5 - 1.5 * (p.cold / 100);
-    const coldK = (p.cold / 100) * smoothstep(p.coldEdge - width, p.coldEdge + width * 0.45, lat);
-    u += -5.2 * coldK;
-    v += -11.5 * coldK;
+    const uDir = 0.85 * (0.62 - dir);
+    const vDir = 0.74 + 0.18 * (1 - Math.abs(dir - 0.32));
+    const mid = wind550(lon, lat, p);
+    const axis0 = p.jetAxis != null ? p.jetAxis : 24;
+    const steerPt = wind550(lon, axis0 + 4.2, p);
+    const steer = clamp(steerPt.v / 7.5, -1.15, 1.15);
+    const slope = uDir / Math.max(0.5, vDir);
+    const axis = axis0 + (lon - 111) * slope * 0.55 + steer * 1.85;
+    const off = lat - axis;
+    const sig = off >= 0 ? 0.98 : 1.75;
+    const jet = Math.exp(-0.5 * Math.pow(off / sig, 2));
+    const dx = lon - p.troughLon;
+    const near = Math.exp(-0.5 * Math.pow(dx / 4.4, 2));
+    const organize = 0.12 + 0.88 * near * near * (0.4 + 0.6 * (p.trough / 100));
+    let u = uDir * wk * 14 * jet * organize;
+    let v = vDir * wk * 12.4 * jet * organize;
+    const slow = 1 - 0.16 * clamp(terrainBlock(lon, lat, u, v), 0, 1);
+    u *= slow;
+    v *= slow;
+    const edge = p.coldEdge + steer * (2.3 + p.trough / 58);
+    const width = 0.62 + 0.4 * (1 - p.cold / 100);
+    const coldK = (p.cold / 100) * smoothstep(edge - width, edge + width * 0.32, lat);
+    u += -4.2 * coldK;
+    v += -9.2 * coldK;
     const turned = turnRight(u, v, lat, 1);
     turned.coldK = coldK;
-    turned.highR = 9;
+    turned.highR = mid.highR;
     return turned;
   }
 
@@ -329,7 +360,7 @@
     const nearEdge = expo * smoothstep(4.2, 0.3, lat - evol.coldEdge);
     const Tmid = Ts * 0.2 + Tu * 0.35 + 4 + nearEdge * (p.warm / 100) * (winter ? 14 : 2);
     const heat = smoothstep(13, 26, Ts);
-    const lapse = smoothstep(15, 27, Ts - Tu);
+    const lapse = smoothstep(12, 22, Ts - Tu);
     const unstable = heat * lapse;
     return { Ts: Ts, Tu: Tu, Tmid: Tmid, unstable: unstable, sea: sea };
   }
@@ -431,10 +462,10 @@
         aloft[k] = (du5 + dv5) * 1e5;
         let qq;
         if (!prevQ) {
-          const south = 1 - smoothstep(28, 42, lat);
-          qq = (p.moisture / 100) * (0.62 + 0.34 * south);
-          if (isSea(lon, lat)) qq += (p.moisture / 100) * 0.18 * smoothstep(8, 26, climTemp(lat, p.month, true));
-          if (lon < 102 || lat < 20.5) qq = Math.max(qq, (p.moisture / 100) * (0.42 + 0.48 * p.warm / 100));
+          const south = 1 - smoothstep(30, 46, lat);
+          qq = (p.moisture / 100) * (0.42 + 0.5 * south);
+          if (isSea(lon, lat)) qq += (p.moisture / 100) * 0.34 * smoothstep(14, 28, climTemp(lat, p.month, true));
+          if ((lon < 103 && lat < 30) || lat < 21) qq = Math.max(qq, (p.moisture / 100) * (0.4 + 0.5 * p.warm / 100));
           qq *= j.moist * (0.9 + 0.2 * hash(ix, iy, j.noise));
         } else {
           const u = U[k];
@@ -447,7 +478,7 @@
           if (isSea(lon, lat)) {
             const sst = climTemp(lat, p.month, true);
             const room = Math.max(0, 1.08 - qq);
-            qq += (p.evap / 100) * smoothstep(5, 27, sst) * room * 0.045 * dt;
+            qq += (p.evap / 100) * smoothstep(8, 28, sst) * room * 0.055 * dt;
           }
         }
         q[k] = clamp(qq, 0, 1.2);
@@ -457,7 +488,8 @@
     if (prevQ) {
       for (let k = 0; k < q.length; k++) {
         const lift = Math.max(0, conv[k]);
-        q[k] = Math.max(0, q[k] - lift * q[k] * 0.009 * dt);
+        const piled = lift * lift / (lift + 0.85);
+        q[k] = q[k] * Math.exp(-piled * 0.02 * dt);
       }
     }
     let mean = 0;
@@ -584,8 +616,8 @@
   }
 
   function highInner(w, p) {
-    if (p.high < 8 || !w) return 0;
-    return smoothstep(1.05, 0.45, w.highR) * (p.high / 100);
+    if (p.high < 8 || !w || w.highR == null) return 0;
+    return smoothstep(0.62, 0.22, w.highR) * (p.high / 100);
   }
 
   function envelope(lon, lat, p, field, w, mid) {
@@ -596,10 +628,15 @@
     const temp = temperatures(lon, lat, p, field.evol, w);
     const day = afternoon(field.hour);
     const qPow = Math.pow(clamp(q, 0, 1.2), 1.05);
-    const lift = Math.max(0, conv) + 0.5 * Math.max(0, aloft);
-    const syn = qPow * lift * 8.4;
-    const hill = qPow * oro * 3.4;
-    const buoy = temp.unstable * (0.28 + 0.72 * day) * qPow * (2.2 + lift * 3.6 + oro);
+    const lift = Math.max(0, conv) + 0.45 * Math.max(0, aloft);
+    function pile(x) {
+      const a = Math.max(0, x);
+      return a * a / (a + 0.85);
+    }
+    const syn = qPow * pile(lift) * 6.5;
+    const hill = qPow * pile(oro * 1.15) * 2.6;
+    const heat = temp.unstable * day * Math.pow(qPow, 1.4);
+    const buoy = heat * pile(0.45 * heat + lift * 1.15 + oro * 0.75) * 13;
     const dryHigh = highInner(mid, p);
     const kill = Math.min(0.92, dryHigh);
     return {
@@ -637,17 +674,12 @@
     const w = surfaceWind(lon, lat, use);
     const mid = wind550(lon, lat, use);
     const env = envelope(lon, lat, use, field, w, mid);
-    const echo = radarEcho(lon, lat, field.t, field.j.noise, clamp(1 - field.life, 0, 1) * 0.8);
-    const tex = 0.62 + 0.42 * clamp(echo, 0, 1.45);
+    const echo = radarEcho(lon, lat, field.t, field.j.noise, clamp(1 - field.life, 0, 1) * 0.55);
+    const tex = Math.pow(clamp(echo, 0, 1.25), 1.2);
     let syn = env.syn * tex * field.j.amp;
     let hill = env.hill * tex * field.j.amp;
-    let buoy = env.buoy * (0.45 + 0.7 * clamp(echo, 0, 1.3)) * field.j.amp;
-    const juicy = smoothstep(0.68, 0.96, env.q);
-    const stacked = smoothstep(8, 20, env.syn + env.hill + env.buoy);
-    const bright = smoothstep(1.02, 1.45, echo);
-    if (env.q > 0.82 && env.temp.unstable > 0.5 && bright > 0.55 && (env.syn + env.buoy) > 12) {
-      buoy += bright * juicy * env.temp.unstable * (80 + 140 * bright) * Math.max(0.55, field.life);
-    }
+    const cell = Math.pow(Math.max(0, echo - 0.5), 1.35);
+    let buoy = env.buoy * cell * field.j.amp;
     let sum = Math.max(0, syn + hill + buoy);
     const total = compress(sum);
     if (sum > 0) {
