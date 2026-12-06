@@ -228,13 +228,13 @@
       coldReach: clamp(34.5 + 7 * mid - 3.2 * early + 1.2 * late, 24, 48),
       westSouth: clamp(48 + 34 * early + 22 * late, 0, 100),
       westMid: clamp(40 + 24 * mid, 0, 100),
-      trough: clamp(10 + 52 * early + 36 * late, 0, 100),
+      trough: clamp(36 + 28 * early + 16 * late, 0, 100),
       west: 40,
       troughLon: 96 + ((d * (2.6 + (j.drift || 0)) + (j.phase || 0)) % 26),
       high: clamp(34 + 52 * mid, 0, 100),
       highWest: clamp(124 - 12 * mid + 4 * late, 108, 132),
       highLat: clamp(21 + 8 * mid - 0.6 * early, 18, 32),
-      jetAxis: 26.2 + 4.4 * early - 5.6 * mid + 1.1 * late,
+      jetAxis: 25.4 + 2.8 * early - 5.0 * mid + 1.4 * late,
       southLat: 25.6 + 2.4 * mid,
       topo: 64,
       month: date.month,
@@ -285,8 +285,11 @@
     const off = lat - axis;
     const sig = off >= 0 ? 0.98 : 1.75;
     const jet = Math.exp(-0.5 * Math.pow(off / sig, 2));
-    let u = uDir * wk * 14 * jet;
-    let v = vDir * wk * 12.4 * jet;
+    const dx = lon - p.troughLon;
+    const near = Math.exp(-0.5 * Math.pow(dx / 4.4, 2));
+    const organize = 0.12 + 0.88 * near * near * (0.4 + 0.6 * (p.trough / 100));
+    let u = uDir * wk * 14 * jet * organize;
+    let v = vDir * wk * 12.4 * jet * organize;
     const slow = 1 - 0.16 * clamp(terrainBlock(lon, lat, u, v), 0, 1);
     u *= slow;
     v *= slow;
@@ -485,7 +488,8 @@
     if (prevQ) {
       for (let k = 0; k < q.length; k++) {
         const lift = Math.max(0, conv[k]);
-        q[k] = Math.max(0, q[k] - lift * q[k] * 0.009 * dt);
+        const piled = lift * lift / (lift + 0.85);
+        q[k] = q[k] * Math.exp(-piled * 0.02 * dt);
       }
     }
     let mean = 0;
@@ -629,10 +633,10 @@
       const a = Math.max(0, x);
       return a * a / (a + 0.85);
     }
-    const syn = qPow * pile(lift) * 10;
-    const hill = qPow * pile(oro * 1.15) * 4.2;
-    const heat = temp.unstable * (0.18 + 0.82 * day) * Math.pow(qPow, 1.4);
-    const buoy = heat * 36 + temp.unstable * (0.22 + 0.78 * day) * qPow * pile(lift * 1.15 + oro * 0.7) * 4;
+    const syn = qPow * pile(lift) * 6.5;
+    const hill = qPow * pile(oro * 1.15) * 2.6;
+    const heat = temp.unstable * day * Math.pow(qPow, 1.4);
+    const buoy = heat * pile(0.45 * heat + lift * 1.15 + oro * 0.75) * 13;
     const dryHigh = highInner(mid, p);
     const kill = Math.min(0.92, dryHigh);
     return {
@@ -671,7 +675,7 @@
     const mid = wind550(lon, lat, use);
     const env = envelope(lon, lat, use, field, w, mid);
     const echo = radarEcho(lon, lat, field.t, field.j.noise, clamp(1 - field.life, 0, 1) * 0.55);
-    const tex = 0.06 + 1.02 * Math.pow(clamp(echo, 0, 1.25), 1.12);
+    const tex = Math.pow(clamp(echo, 0, 1.25), 1.2);
     let syn = env.syn * tex * field.j.amp;
     let hill = env.hill * tex * field.j.amp;
     const cell = Math.pow(Math.max(0, echo - 0.5), 1.35);
