@@ -13,7 +13,9 @@
   SOUTH_CITIES.forEach(function (city) { CITY_BY_ID[city.id] = city; });
 
   const LAYERS = [
-    ["rain", "降水"], ["systems", "系统"], ["wind", "风"], ["cities", "城市"]
+    ["rain", "降水"], ["iso", "等值线"], ["systems", "系统"], ["jet", "急流"],
+    ["wind", "风"], ["cities", "城市"], ["rivers", "河流"], ["provinces", "省界"],
+    ["qinhuai", "秦淮线"]
   ];
   const BASEMAPS = [
     {
@@ -57,8 +59,8 @@
     presetId: "meiyu",
     basemap: "terrain",
     layers: {
-      rain: true, iso: true, systems: true, wind: true, jet: true,
-      flux: false, topo: false, rivers: true, qinhuai: true, cities: true
+      rain: true, iso: false, systems: false, wind: false, jet: false,
+      flux: false, topo: false, rivers: false, provinces: false, qinhuai: false, cities: false
     },
     seed: 1,
     run: 0,
@@ -418,8 +420,14 @@
       return;
     }
     ui.mapEl.classList.add("tiles-failed");
+    state.layers.provinces = true;
+    state.layers.rivers = true;
+    document.querySelectorAll("#layers button").forEach(function (btn) {
+      if (btn.dataset.layer === "provinces" || btn.dataset.layer === "rivers") btn.classList.add("on");
+    });
+    applyVectorVisibility();
     restyleVectors();
-    showToast("在线底图不可用，已改用省界与河流矢量地图。降水和天气系统仍然可以看。");
+    showToast("在线底图不可用，已改用省界与河流矢量地图。降水仍然可以看。");
   }
 
   let provinces, rivers, lakes;
@@ -467,21 +475,19 @@
     if (rivers) rivers.setStyle(riverStyle);
     if (lakes) lakes.setStyle(lakeStyle);
   }
+  function setMapLayer(layer, on) {
+    if (!layer) return;
+    if (on) { if (!map.hasLayer(layer)) map.addLayer(layer); }
+    else if (map.hasLayer(layer)) map.removeLayer(layer);
+  }
   function applyVectorVisibility() {
-    if (!rivers) return;
-    if (state.layers.rivers) {
-      if (!map.hasLayer(rivers)) map.addLayer(rivers);
-      if (lakes && !map.hasLayer(lakes)) map.addLayer(lakes);
-    } else {
-      if (map.hasLayer(rivers)) map.removeLayer(rivers);
-      if (lakes && map.hasLayer(lakes)) map.removeLayer(lakes);
-    }
+    setMapLayer(provinces, state.layers.provinces);
+    setMapLayer(rivers, state.layers.rivers);
+    setMapLayer(lakes, state.layers.rivers);
     map.eachLayer(function (layer) {
-      if (layer._riverLabel) {
-        if (state.layers.rivers) { if (!map.hasLayer(layer)) layer.addTo(map); }
-        else if (map.hasLayer(layer)) map.removeLayer(layer);
-      }
+      if (layer._riverLabel) setMapLayer(layer, state.layers.rivers);
     });
+    ui.mapEl.classList.toggle("hide-cities", !state.layers.cities);
   }
 
   const markers = {};
@@ -690,7 +696,7 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(off, 0, 0, size.x, size.y);
-      if (state.layers.rain) drawIsolines(ctx, grid, cols, rows, west, south, east, north);
+      if (state.layers.iso) drawIsolines(ctx, grid, cols, rows, west, south, east, north);
       drawSystems(ctx, p, field, west, south, east, north);
     });
   }
@@ -856,12 +862,12 @@
       if (geo.mongo) drawVortexMark(ctx, geo.mongo, "蒙古气旋");
       if (geo.coldVortex) drawVortexMark(ctx, geo.coldVortex, "冷涡");
     }
-    if (state.layers.systems && geo.ncJet && geo.ncJet.length > 2 && p.ncBand > 8) {
+    if (state.layers.jet && geo.ncJet && geo.ncJet.length > 2 && p.ncBand > 8) {
       haloStroke(ctx, geo.ncJet, "#c47b2b", 1.4);
       const tip = geo.ncJet[geo.ncJet.length - 1];
       labelAt(ctx, tip[0], tip[1], "急流");
     }
-    if (state.layers.systems && p.llj > 8 && geo.jet.length > 2) {
+    if (state.layers.jet && p.llj > 8 && geo.jet.length > 2) {
       haloStroke(ctx, geo.jet, "#d0893a", 1.2 + p.llj / 28);
       const a = geo.jet[geo.jet.length - 2];
       const b = geo.jet[geo.jet.length - 1];
@@ -1401,6 +1407,7 @@
   setBasemap("terrain");
   addVectors();
   addCities();
+  applyVectorVisibility();
   map.fitBounds(FULL_BOUNDS, { padding: [24, 24], animate: false });
   syncZoomClass();
   state.dirty = true;
