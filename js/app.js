@@ -63,7 +63,6 @@
     seed: 1,
     run: 0,
     focus: { type: "city", id: "wuhan" },
-    region: "全部",
     interacting: false,
     scrubbing: false,
     dirty: true,
@@ -253,24 +252,10 @@
     state.chartDirty = true;
     syncAllControls();
     updateChrome();
-    if (preset.view) showView(preset.view);
     paintScene();
   }
 
-  const VIEWS = {
-    south: [[16.8, 97.0], [35.3, 131.2]],
-    north: [[34.2, 97.2], [53.6, 126.8]],
-    all: [[17.5, 97.0], [53.5, 127.2]]
-  };
-  function showView(id) {
-    const bounds = VIEWS[id] || VIEWS.south;
-    state.view = id;
-    map.fitBounds(bounds, { padding: [24, 24], animate: false });
-    document.querySelectorAll("#views button").forEach(function (btn) {
-      btn.classList.toggle("on", btn.dataset.view === id);
-    });
-    state.dirty = true;
-  }
+  const FULL_BOUNDS = [[17.5, 97.0], [53.5, 127.2]];
 
   function buildLayers() {
     const host = document.getElementById("layers");
@@ -289,19 +274,6 @@
         paintScene();
       });
       host.appendChild(btn);
-    });
-    const views = document.getElementById("views");
-    [["south", "南方"], ["north", "华北"], ["all", "全境"]].forEach(function (pair) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.textContent = pair[1];
-      btn.dataset.view = pair[0];
-      btn.className = pair[0] === "south" ? "on" : "";
-      btn.addEventListener("click", function () {
-        showView(pair[0]);
-        paintScene();
-      });
-      views.appendChild(btn);
     });
     const bases = document.getElementById("basemap");
     BASEMAPS.forEach(function (base) {
@@ -332,26 +304,13 @@
       "<div class='readout'><div><strong id='placeMm'>0.0</strong><em>毫米/小时</em></div><span class='badge' id='placeCat'>无降水</span></div>" +
       "<p class='windline' id='placeWind'>示意风 —</p>" +
       "<p class='fine' id='placeWhy'></p>" +
-      "<div class='search'><input id='citySearch' type='search' placeholder='搜索城市，例如 桂林、雅安、汕头' autocomplete='off'><div class='suggest' id='suggest' hidden></div></div>" +
-      "<div class='region' id='regions'></div>" +
+      "<div class='search'><input id='citySearch' type='search' placeholder='搜索城市，例如 北京、桂林、海拉尔' autocomplete='off'><div class='suggest' id='suggest' hidden></div></div>" +
       "<div class='parts' id='parts'></div>" +
       "<canvas id='chart' width='320' height='148'></canvas>" +
       "<p class='fine'>曲线是这一点在本次演算里的小时雨强，竖线是当前时刻。换一次演算，曲线会变。</p>" +
       "<h2 style='font-size:14px;margin:12px 0 0'>雨强靠前的城市</h2>" +
       "<ul class='rank' id='rank'></ul>" +
       "<p class='fine'>点城市或点地图空白处。底图需要联网；失败时仍可用省界和河流。</p>";
-    ["全部", "华北", "内蒙古", "江淮", "江南", "华南", "西南"].forEach(function (name) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.textContent = name;
-      btn.className = name === "全部" ? "on" : "";
-      btn.addEventListener("click", function () {
-        state.region = name;
-        document.querySelectorAll("#regions button").forEach(function (b) { b.classList.toggle("on", b.textContent === name); });
-        state.dirty = true;
-      });
-      document.getElementById("regions").appendChild(btn);
-    });
     const search = document.getElementById("citySearch");
     const suggest = document.getElementById("suggest");
     search.addEventListener("input", function () {
@@ -1097,7 +1056,7 @@
         if (name && name._text !== text) { name.textContent = text; name._text = text; }
         el.querySelector(".city").classList.toggle("on", state.focus.type === "city" && state.focus.id === city.id);
       }
-      if (state.region === "全部" || city.region === state.region) bestRank.push({ city: city, mm: r.total, dominant: r.dominant });
+      bestRank.push({ city: city, mm: r.total, dominant: r.dominant });
     }
     bestRank.sort(function (a, b) { return b.mm - a.mm; });
     const rank = document.getElementById("rank");
@@ -1442,7 +1401,7 @@
   setBasemap("terrain");
   addVectors();
   addCities();
-  map.fitBounds(VIEWS.south, { padding: [24, 24], animate: false });
+  map.fitBounds(FULL_BOUNDS, { padding: [24, 24], animate: false });
   syncZoomClass();
   state.dirty = true;
   requestAnimationFrame(frame);

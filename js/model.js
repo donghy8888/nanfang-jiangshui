@@ -196,7 +196,6 @@
     cold: {
       id: "cold",
       label: "冷空气南下",
-      view: "all",
       blurb: "冷锋从内蒙古中东部和冀北起步，锋面雨带随时间南压，锋后转干，强冷空气可以一直推到华南。",
       duration: 72,
       sthStrength: 42,
@@ -435,7 +434,6 @@
     huabei: {
       id: "huabei",
       label: "华北雨季",
-      view: "north",
       blurb: "副高脊线北抬，雨带移到华北平原，低空急流指向太行山东侧。",
       duration: 72,
       sthStrength: 78,
@@ -478,7 +476,6 @@
     mongo: {
       id: "mongo",
       label: "蒙古气旋",
-      view: "north",
       blurb: "气旋在蒙古高原生成后向东南移动，冷锋扫过华北，雨在气旋东南侧。",
       duration: 72,
       sthStrength: 36,
@@ -521,7 +518,6 @@
     coldLow: {
       id: "coldLow",
       label: "华北冷涡",
-      view: "north",
       blurb: "冷涡盘踞华北上空，午后对流成团，雨核分散，水汽足时可以很强。",
       duration: 60,
       sthStrength: 28,
