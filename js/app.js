@@ -13,8 +13,8 @@
   SOUTH_CITIES.forEach(function (city) { CITY_BY_ID[city.id] = city; });
 
   const LAYERS = [
-    ["rain", "降水"], ["iso", "等值线"], ["systems", "系统"], ["jet", "550百帕"],
-    ["wind", "地面风"], ["cities", "城市"], ["rivers", "河流"], ["provinces", "省界"],
+    ["rain", "降水"], ["flux", "水汽"], ["wind", "风向"],
+    ["cities", "城市"], ["rivers", "河流"], ["provinces", "省界"],
     ["qinhuai", "秦淮线"]
   ];
   const BASEMAPS = [
@@ -59,8 +59,8 @@
     presetId: null,
     basemap: "terrain",
     layers: {
-      rain: true, iso: false, systems: false, wind: false, jet: false,
-      flux: false, topo: false, rivers: false, provinces: false, qinhuai: false, cities: false
+      rain: true, flux: false, wind: false,
+      topo: false, rivers: false, provinces: false, qinhuai: false, cities: false
     },
     seed: 1,
     run: 0,
@@ -121,7 +121,7 @@
   function buildControls() {
     const note = document.createElement("div");
     note.className = "group";
-    note.innerHTML = "<h2>六月至九月</h2><p class='hint'>打开页面就从六月初放到九月底。水汽、海面蒸发、地面的暖湿风和偏北风、550百帕的两支西风和副高，都随日期的气候背景变化，不用选形势。</p><p class='fine'>理想化教学模型，不是数值预报，不含台风。地面风负责水汽输送和地形抬升，550百帕的西风弯曲只通过高空辐散影响上升。</p>";
+    note.innerHTML = "<h2>六月至九月</h2><p class='hint'>打开页面就从六月初放到九月底。风和水汽按上一时刻往前演算，月份只给出气温和海陆冷暖。</p><p class='fine'>理想化教学模型，不是数值预报，不含台风。雨出现在水汽和上升叠在一起的地方。</p>";
     ui.controls.appendChild(note);
   }
 
@@ -194,8 +194,10 @@
       btn.classList.toggle("on", btn.dataset.id === state.presetId);
     });
     const blurb = document.getElementById("presetBlurb");
-    if (state.presetId && M.PRESETS[state.presetId]) blurb.textContent = M.PRESETS[state.presetId].blurb;
-    else blurb.textContent = "当前是自定义配置。数值会立刻反映到初始场；已经在播放时也会马上改变演变。";
+    if (blurb) {
+      if (state.presetId && M.PRESETS[state.presetId]) blurb.textContent = M.PRESETS[state.presetId].blurb;
+      else blurb.textContent = "当前是自定义配置。";
+    }
     const season = document.getElementById("seasonNote");
     if (season) season.textContent = "月份背景：" + M.seasonName(state.params.month) + "。月份决定气候温度和海面蒸发，不直接画雨带。";
   }
@@ -736,7 +738,7 @@
         ctx.lineWidth = 3.2;
         ctx.strokeStyle = "rgba(24,14,12,.9)";
         ctx.strokeText(lab.text, x, y);
-        ctx.fillStyle = lab.text === "阵风锋" ? "#163044" : "#9d1024";
+        ctx.fillStyle = "#9d1024";
       } else {
         ctx.fillStyle = ink();
       }
@@ -797,7 +799,7 @@
       else ctx.lineTo(s[0], s[1]);
     }
     ctx.stroke();
-    labelAt(ctx, v.lon, v.lat + 0.55, label || "低涡");
+    if (label) labelAt(ctx, v.lon, v.lat + 0.55, label);
   }
 
   function drawSystems(ctx, p, field, west, south, east, north) {
@@ -825,65 +827,6 @@
     if (state.layers.qinhuai) {
       haloStroke(ctx, geo.qinhuai, dark ? "rgba(220,220,220,.8)" : "rgba(70,70,70,.75)", 1.1, [2, 4]);
       labelAt(ctx, 113.2, 32.7, "秦岭—淮河线");
-    }
-    if (state.layers.systems) {
-      if (geo.sth588.length) {
-        fillPath(ctx, geo.sth588, dark ? "rgba(192,57,43,0.18)" : "rgba(176,48,36,0.14)");
-        haloStroke(ctx, geo.sth588, "#c0392b", 2.3);
-        chevrons(ctx, geo.sth588, "#8e241c");
-      }
-      if (geo.sth592.length) haloStroke(ctx, geo.sth592, "#922b21", 1.35);
-      if (geo.sthCenter) {
-        labelAt(ctx, geo.sthCenter[0], geo.sthCenter[1] + 0.35, "副高", { size: 16, weight: 700 });
-        labelAt(ctx, geo.sthCenter[0], geo.sthCenter[1] - 0.55, "高");
-      }
-      if (geo.sthWest) labelAt(ctx, geo.sthWest[0], geo.sthWest[1], "西脊");
-      (geo.troughContours || []).forEach(function (line) {
-        haloStroke(ctx, line, dark ? "rgba(214,176,120,.8)" : "rgba(92,58,28,.78)", 1.15);
-      });
-      haloStroke(ctx, geo.trough, "#5c3314", 2.7);
-      if (geo.trough.length > 2) {
-        const mid = geo.trough[Math.floor(geo.trough.length * 0.58)];
-        labelAt(ctx, mid[0] - 0.3, mid[1], "南支槽");
-        labelAt(ctx, mid[0] + 2.4, mid[1] - 0.15, "槽前");
-      }
-      haloStroke(ctx, geo.shear, "#a56b32", 1.7, [2, 3]);
-      drawShearTicks(ctx, geo.shear);
-      if (geo.shear.length) labelAt(ctx, geo.shear[Math.floor(geo.shear.length / 2)][0], geo.shear[Math.floor(geo.shear.length / 2)][1], "切变线");
-      if (geo.gust && geo.gust.length > 2) {
-        haloStroke(ctx, geo.gust, "#24384a", 2.6, [9, 5]);
-        const g = geo.gust[Math.floor(geo.gust.length * 0.22)];
-        labelAt(ctx, g[0] + 0.95, g[1] - 0.15, "阵风锋", { size: 17, weight: 800, priority: 90, strong: true });
-      }
-      if (geo.squall && geo.squall.length > 2) {
-        haloStroke(ctx, geo.squall, "#b01028", 4.4);
-        const a = geo.squall[Math.floor(geo.squall.length * 0.78)];
-        labelAt(ctx, a[0] - 0.85, a[1] + 0.45, "飑线", { size: 20, weight: 800, priority: 100, strong: true });
-      }
-      haloStroke(ctx, geo.cold, "#2f6fdb", 2.2);
-      drawFrontSymbols(ctx, geo.cold, "cold");
-      if (geo.cold.length) labelAt(ctx, geo.cold[Math.floor(geo.cold.length * 0.72)][0], geo.cold[Math.floor(geo.cold.length * 0.72)][1], "冷锋");
-      haloStroke(ctx, geo.ncBand, "#1d6a8a", 2.3);
-      if (geo.ncBand && geo.ncBand.length) {
-        const mid = geo.ncBand[Math.floor(geo.ncBand.length * 0.55)];
-        labelAt(ctx, mid[0], mid[1], "华北雨带");
-      }
-      haloStroke(ctx, geo.meiyu, "#7a4ea3", 2.4);
-      drawFrontSymbols(ctx, geo.meiyu, "stationary");
-      if (geo.meiyu.length) labelAt(ctx, geo.meiyu[Math.floor(geo.meiyu.length * 0.62)][0], geo.meiyu[Math.floor(geo.meiyu.length * 0.62)][1], "辐合带");
-      geo.vortices.forEach(function (v) { drawVortexMark(ctx, v, "低涡"); });
-      if (geo.mongo) drawVortexMark(ctx, geo.mongo, "蒙古气旋");
-      if (geo.coldVortex) drawVortexMark(ctx, geo.coldVortex, "冷涡");
-    }
-    if (state.layers.jet && geo.ncJet && geo.ncJet.length > 2) {
-      haloStroke(ctx, geo.ncJet, "#3d7ea6", 2.2);
-      const mid = geo.ncJet[Math.floor(geo.ncJet.length * 0.55)];
-      labelAt(ctx, mid[0], mid[1], "中纬西风", { size: 15, weight: 750, priority: 40 });
-    }
-    if (state.layers.jet && geo.jet && geo.jet.length > 2) {
-      haloStroke(ctx, geo.jet, "#d0893a", 2.4);
-      const mid = geo.jet[Math.floor(geo.jet.length * 0.55)];
-      labelAt(ctx, mid[0], mid[1], "南支西风", { size: 15, weight: 750, priority: 50 });
     }
     if (state.layers.wind) drawBarbs(ctx, p, field, west, south, east, north);
     flushLabels(ctx);
@@ -1106,8 +1049,8 @@
         ? "整层偏冷，落下来的是雪。"
         : "";
     why.textContent = full.total < 0.1
-      ? "这里目前几乎没有降水。" + (full.suppress > 0.45 ? " 高压内部气流是散开的。" : "")
-      : "主要是" + M.dominantLabel(full.dominant) + "。" + typeNote + (full.suppress > 0.45 ? " 同时靠近高压内部，抬升受抑。" : "");
+      ? "这里目前几乎没有降水。"
+      : "主要是" + M.dominantLabel(full.dominant) + "。" + typeNote;
     const entries = M.PART_LABELS.map(function (pair) {
       return { key: pair[0], label: pair[1], v: full.parts[pair[0]] || 0 };
     }).filter(function (d) { return d.v >= 0.15; }).sort(function (a, b) { return b.v - a.v; });
@@ -1118,7 +1061,7 @@
       partsEl._sig = partsSig;
       partsEl.innerHTML = entries.map(function (d) {
         return "<div class='part'><span>" + d.label + "</span><b style='width:" + Math.max(6, d.v / maxPart * 100) + "%'></b><i>" + d.v.toFixed(1) + "</i></div>";
-      }).join("") || "<p class='fine'>各系统在这里的贡献都很小。</p>";
+      }).join("") || "<p class='fine'>这里的抬升很弱。</p>";
     }
     if (!map.hasLayer(probeMarker)) probeMarker.addTo(map);
     probeMarker.setLatLng([pt.lat, pt.lon]);
@@ -1201,7 +1144,6 @@
       const c = SOUTH_CITIES[i];
       if (c.tier <= 2) points.push(c);
     }
-    if (field.troughOn == null) M.geometry(p, field);
     const story = M.summarize(p, field, points);
     state.story = story;
     setText(ui.storyTitle, story.headline);
@@ -1218,15 +1160,8 @@
       where = nearest ? nearest.name + "附近" : g.lat.toFixed(1) + "°N";
       setText(ui.maxBadge, "画面最大 " + g.mm.toFixed(1) + " 毫米/小时 · " + where);
     }
-    const stage = field.life == null ? "" : (field.life > 0.9 ? "水汽足" : field.life > 0.55 ? "水汽尚可" : "水汽下降");
-    const bits = [];
-    if (field.troughOn) bits.push("南支槽 " + field.troughLon.toFixed(1) + "°E");
-    if (field.squallOn) bits.push("窄辐合线");
-    else if (field.meiyuOn) bits.push("气流相遇 " + field.coldEdge.toFixed(1) + "°N");
-    else if (field.frontOn) bits.push("冷风前缘 " + field.coldEdge.toFixed(1) + "°N");
-    if (field.highOn) bits.push("副高西缘 " + field.sthWest.toFixed(1) + "°E");
-    if (stage) bits.push(stage);
-    setText(ui.facts, bits.join(" · ") || "当前风场里没有需要标注的槽或锋");
+    const stage = field.life == null ? "" : (field.life > 0.9 ? "水汽足" : field.life > 0.55 ? "水汽尚可" : "水汽偏少");
+    setText(ui.facts, stage || "雨跟着风和水汽走");
   }
 
   let totalsByAmount = true;
@@ -1289,7 +1224,7 @@
     }
     const note = document.getElementById("seasonNote");
     const stamp = M.dateOf(state.t);
-    if (note) setText(note, "现在是" + M.seasonName(stamp.month) + "。海面蒸发和风都跟着日期变。");
+    if (note) setText(note, "现在是" + M.seasonName(stamp.month) + "。气温和海陆冷暖随月份变，风和水汽是演算出的。");
     showTotals();
   }
 
@@ -1424,13 +1359,9 @@
   }
 
   function updateGroupStatus(p, field) {
-    if (field.troughOn == null) M.geometry(p, field);
     const text = {
-      moist: "水汽 " + Math.round(p.moisture),
-      wind: field.squallOn ? "窄辐合" : field.frontOn || field.meiyuOn ? "冷风 " + field.coldEdge.toFixed(0) + "°N" : "暖湿风",
-      west: field.troughOn ? "槽 " + field.troughLon.toFixed(0) + "°E" : "平直西风",
-      high: field.highOn ? "西缘 " + field.sthWest.toFixed(0) + "°E" : "偏弱",
-      ground: "抬升 " + Math.round(p.topo),
+      moist: "水汽",
+      wind: "风向",
       clock: M.seasonName(p.month)
     };
     document.querySelectorAll("[data-status]").forEach(function (el) {

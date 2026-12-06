@@ -1,16 +1,16 @@
-/* Rain is diagnosed from wind, moisture, lift, and monthly temperature.
-   Named features (trough, front, squall, high) are labels for those fields,
-   not templates that paint rain. No typhoon.
-   Rates are millimeters per hour.
+/* Two-layer evolution on the lon/lat grid.
+   Wind, thickness and moisture at the next step come from the previous step.
+   Monthly temperature is only a heating target and a rain-type rule.
+   No typhoon. Rates are millimeters per hour.
 */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.RainModel = factory();
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   const PART_LABELS = [
-    ["synoptic", "气流辐合"],
-    ["oro", "地形抬升"],
-    ["convect", "对流"]
+    ["synoptic", "风场抬升"],
+    ["oro", "山地抬升"],
+    ["convect", "近地面偏暖"]
   ];
 
   const STOPS = [
@@ -35,7 +35,7 @@
     { name: "南岭", lon: 112.2, lat: 25.15, sx: 2.35, sy: 0.62, peak: 9 },
     { name: "南岭东段", lon: 114.2, lat: 24.65, sx: 1.15, sy: 0.48, peak: 6 },
     { name: "武夷山", lon: 117.55, lat: 26.7, sx: 0.85, sy: 1.35, peak: 10 },
-    { name: "台湾山脉", lon: 121.0, lat: 23.7, sx: 0.42, sy: 1.2, peak: 12, side: "east" },
+    { name: "台湾山脉", lon: 121.0, lat: 23.7, sx: 0.42, sy: 1.2, peak: 12 },
     { name: "云贵东坡", lon: 106.6, lat: 26.7, sx: 1.55, sy: 1.55, peak: 8 },
     { name: "雪峰山", lon: 110.6, lat: 27.5, sx: 0.7, sy: 1.25, peak: 6 },
     { name: "雅安", lon: 103.05, lat: 29.95, sx: 0.55, sy: 0.72, peak: 14 },
@@ -44,11 +44,11 @@
     { name: "大别山", lon: 115.9, lat: 31.25, sx: 1.05, sy: 0.5, peak: 5 },
     { name: "五指山", lon: 109.55, lat: 18.95, sx: 0.38, sy: 0.32, peak: 4 },
     { name: "哀牢山", lon: 102.0, lat: 23.9, sx: 0.85, sy: 1.15, peak: 6 },
-    { name: "太行山", lon: 113.7, lat: 38.0, sx: 0.55, sy: 2.5, peak: 12, side: "east" },
-    { name: "燕山", lon: 117.4, lat: 40.55, sx: 1.7, sy: 0.42, peak: 8, side: "south" },
-    { name: "黄土高原", lon: 111.4, lat: 37.1, sx: 1.7, sy: 1.25, peak: 6, side: "east" },
-    { name: "阴山", lon: 110.2, lat: 41.25, sx: 2.4, sy: 0.38, peak: 7, side: "south" },
-    { name: "大兴安岭", lon: 121.8, lat: 48.6, sx: 0.7, sy: 2.6, peak: 6, side: "east" }
+    { name: "太行山", lon: 113.7, lat: 38.0, sx: 0.55, sy: 2.5, peak: 12 },
+    { name: "燕山", lon: 117.4, lat: 40.55, sx: 1.7, sy: 0.42, peak: 8 },
+    { name: "黄土高原", lon: 111.4, lat: 37.1, sx: 1.7, sy: 1.25, peak: 6 },
+    { name: "阴山", lon: 110.2, lat: 41.25, sx: 2.4, sy: 0.38, peak: 7 },
+    { name: "大兴安岭", lon: 121.8, lat: 48.6, sx: 0.7, sy: 2.6, peak: 6 }
   ];
 
   const QINHUAI = [
@@ -56,48 +56,48 @@
     [116.8, 32.85], [119.6, 32.55], [121.6, 32.15]
   ];
 
-  const LON0 = 96;
+  const LON0 = 86;
   const LAT0 = 16;
-  const DLON = 0.55;
-  const DLAT = 0.5;
-  const NI = Math.round((128 - LON0) / DLON) + 1;
-  const NJ = Math.round((54 - LAT0) / DLAT) + 1;
+  const DLON = 1.05;
+  const DLAT = 1.2;
+  const NI = 52;
+  const NJ = 32;
+  const N = NI * NJ;
+  const DX = DLON * 111000 * Math.cos(32 * Math.PI / 180);
+  const DY = DLAT * 111000;
+  const DX2 = DX * DX;
+  const DY2 = DY * DY;
+  const INV_SUM = 2 / DX2 + 2 / DY2;
+  const F0 = 8.2e-5;
+  const BETA = 1.8e-11;
+  const LD = 500000;
+  const LAM = 1 / (LD * LD);
+  const MU = 2 * LAM;
+  const INV_H = 1 / (INV_SUM + MU);
+  const INV_P = 1 / INV_SUM;
+  const DT = 1800;
+  const SUBS = 12;
+  const R_EK = 1 / (22 * 86400);
+  const R_UP = 1 / (40 * 86400);
+  const NU = 1.1e5;
+  const TAU = 14 * 86400;
+  const U_BAR = 6;
+  const STEP_H = 6;
+  const SEASON_HOURS = 122 * 24;
+  const SOR_N = 30;
+  const SOR_W = 1.62;
+  const PVA_REF = 8e-10;
+  const SYN_K = 28;
+  const ORO_K = 1.5;
 
   function clamp(x, a, b) { return Math.max(a, Math.min(b, x)); }
   function smoothstep(edge0, edge1, x) {
     const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
     return t * t * (3 - 2 * t);
   }
-  function hash(ix, iy, salt) {
-    let n = Math.imul(ix | 0, 374761393) + Math.imul(iy | 0, 668265263) + Math.imul(salt | 0, 1440662689);
-    n = Math.imul(n ^ (n >>> 13), 1274126177);
-    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
-  }
-  function valueNoise(x, y, salt) {
-    const ix = Math.floor(x);
-    const iy = Math.floor(y);
-    const fx = x - ix;
-    const fy = y - iy;
-    const u = fx * fx * (3 - 2 * fx);
-    const v = fy * fy * (3 - 2 * fy);
-    const s00 = hash(ix, iy, salt);
-    const s10 = hash(ix + 1, iy, salt);
-    const s01 = hash(ix, iy + 1, salt);
-    const s11 = hash(ix + 1, iy + 1, salt);
-    return s00 * (1 - u) * (1 - v) + s10 * u * (1 - v) + s01 * (1 - u) * v + s11 * u * v;
-  }
-  function radarEcho(lon, lat, t, salt, fragment) {
-    const drift = t * 0.2;
-    const n1 = valueNoise(lon * 1.45 - drift, lat * 1.65 - t * 0.05, salt);
-    const n2 = valueNoise(lon * 3.1 - drift * 1.4, lat * 2.7 + t * 0.1, salt + 23);
-    const n3 = valueNoise(lon * 6.2 - t * 0.34, lat * 5.4 - t * 0.14, salt + 47);
-    const weave = n1 * 0.42 + n2 * 0.36 + n3 * 0.22;
-    const cross = Math.abs(n1 - n2) * 0.35 + Math.abs(n2 - n3) * 0.2;
-    const gate = 0.24 + (fragment || 0) * 0.36;
-    const open = smoothstep(gate, gate + 0.16, weave + cross);
-    const core = Math.pow(clamp((weave - (gate + 0.02)) / (0.96 - gate), 0, 1), 1.2);
-    return open * (0.08 + 1.85 * core);
-  }
+  function idx(i, j) { return j * NI + i; }
+  function lonOf(i) { return LON0 + i * DLON; }
+  function latOf(j) { return LAT0 + j * DLAT; }
 
   function isSea(lon, lat) {
     if (lat < 21.2 && lon > 109.2 && lon < 122.5) return true;
@@ -131,62 +131,6 @@
     return jan + (jul - jan) * seasonWave(month);
   }
 
-  const PARAM_KEYS = [
-    "moisture", "evap",
-    "warm", "warmDir", "cold", "coldReach",
-    "west", "trough", "troughLon",
-    "high", "highWest", "highLat",
-    "topo",
-    "month", "day", "startHour"
-  ];
-
-  const PRESETS = {};
-  const CONTROLS = [];
-  let DEFAULT_PARAMS = null;
-
-  function physicsOf(preset) {
-    const out = {};
-    PARAM_KEYS.forEach(function (k) { out[k] = preset[k] != null ? preset[k] : 0; });
-    return out;
-  }
-
-  function normalize(params) {
-    const p = Object.assign({}, DEFAULT_PARAMS, params || {});
-    CONTROLS.forEach(function (group) {
-      group.items.forEach(function (item) {
-        const n = Number(p[item.key]);
-        p[item.key] = clamp(Number.isFinite(n) ? n : DEFAULT_PARAMS[item.key], item.min, item.max);
-      });
-    });
-    p._n = 1;
-    return p;
-  }
-
-  function realization(seed) {
-    let a = (seed || 1) >>> 0;
-    function rnd() {
-      a = (a + 0x6D2B79F5) >>> 0;
-      let t = Math.imul(a ^ (a >>> 15), 1 | a);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    }
-    function span(w) { return (rnd() * 2 - 1) * w; }
-    return {
-      seed: seed || 1,
-      troughLon: span(1.1),
-      cold: span(0.85),
-      phase: rnd() * 26,
-      drift: rnd() * 0.6,
-      high: span(0.35),
-      noise: 20 + ((rnd() * 4000) | 0),
-      amp: 0.78 + rnd() * 0.44,
-      moist: 0.82 + rnd() * 0.36
-    };
-  }
-
-  const STEP_H = 6;
-  const SEASON_HOURS = 122 * 24;
-
   function dateOf(tHours) {
     let day = Math.floor(Math.max(0, tHours) / 24);
     let hour = Math.floor(Math.max(0, tHours) % 24);
@@ -197,12 +141,11 @@
       if (day < lens[i]) {
         month = 6 + i;
         dom = day + 1;
-        day = -1;
         break;
       }
       day -= lens[i];
     }
-    if (day >= 0) {
+    if (day >= 0 && month === 9 && dom === 30 && tHours >= SEASON_HOURS) {
       month = 9;
       dom = 30;
       hour = 24;
@@ -210,191 +153,252 @@
     return { month: month, day: dom, hour: hour };
   }
 
-  function climate(t, j) {
-    const d = Math.max(0, t) / 24;
-    const early = Math.exp(-Math.pow((d - 12) / 18, 2));
-    const mid = Math.exp(-Math.pow((d - 55) / 24, 2));
-    const late = Math.exp(-Math.pow((d - 108) / 18, 2));
-    const date = dateOf(t);
-    const sst = seasonWave(date.month);
-    const p = {
-      _n: 1,
-      t: t,
-      moisture: clamp(66 + 24 * mid + 8 * early, 40, 100),
-      evap: clamp(48 + 46 * sst, 0, 100),
-      warm: clamp(60 + 28 * mid + 10 * early, 0, 100),
-      warmDir: clamp(8 + 36 * mid, 0, 100),
-      cold: clamp(16 + 36 * early + 6 * mid + 28 * late, 0, 100),
-      coldReach: clamp(34.5 + 7 * mid - 3.2 * early + 1.2 * late, 24, 48),
-      westSouth: clamp(48 + 34 * early + 22 * late, 0, 100),
-      westMid: clamp(40 + 24 * mid, 0, 100),
-      trough: clamp(36 + 28 * early + 16 * late, 0, 100),
-      west: 40,
-      troughLon: 96 + ((d * (2.6 + (j.drift || 0)) + (j.phase || 0)) % 26),
-      high: clamp(34 + 52 * mid, 0, 100),
-      highWest: clamp(124 - 12 * mid + 4 * late, 108, 132),
-      highLat: clamp(21 + 8 * mid - 0.6 * early, 18, 32),
-      jetAxis: 25.4 + 2.8 * early - 5.0 * mid + 1.4 * late,
-      southLat: 25.6 + 2.4 * mid,
-      topo: 64,
-      month: date.month,
-      day: date.day,
-      startHour: date.hour
-    };
-    p.coldEdge = p.coldReach + (j.cold || 0);
-    p.highLat = p.highLat;
-    return p;
-  }
-  if (!DEFAULT_PARAMS) DEFAULT_PARAMS = climate(0, realization(1));
-
-  function turnRight(u, v, lat, gain) {
-    const phi = gain * (0.05 + 0.16 * smoothstep(18, 50, lat));
-    const ca = Math.cos(phi);
-    const sa = Math.sin(phi);
-    const u2 = u * ca + v * sa;
-    const v2 = -u * sa + v * ca;
-    return { u: u2, v: v2, speed: Math.hypot(u2, v2) };
+  function pile(x) {
+    const a = Math.max(0, x);
+    return a * a * a / (a * a + 0.45);
   }
 
-  function terrainBlock(lon, lat, u, v) {
-    let b = 0;
-    for (let i = 0; i < TOPO.length; i++) {
-      const z = TOPO[i];
-      const dx = (lon - z.lon) / z.sx;
-      const dy = (lat - z.lat) / z.sy;
-      const r2 = dx * dx + dy * dy;
-      if (r2 > 5.5) continue;
-      const toward = u * (z.lon - lon) + v * (z.lat - lat);
-      if (toward <= 0.4) continue;
-      b += Math.exp(-0.5 * r2) * Math.min(1, z.peak / 9) * Math.min(1, toward / 7);
-    }
-    return b;
+  function compress(total) {
+    if (total <= 55) return total;
+    return 55 + 80 * (1 - Math.exp(-(total - 55) / 48));
   }
 
-  function surfaceWind(lon, lat, p) {
-    const wk = p.warm / 100;
-    const dir = p.warmDir / 100;
-    const uDir = 0.85 * (0.62 - dir);
-    const vDir = 0.74 + 0.18 * (1 - Math.abs(dir - 0.32));
-    const mid = wind550(lon, lat, p);
-    const axis0 = p.jetAxis != null ? p.jetAxis : 24;
-    const steerPt = wind550(lon, axis0 + 4.2, p);
-    const steer = clamp(steerPt.v / 7.5, -1.15, 1.15);
-    const slope = uDir / Math.max(0.5, vDir);
-    const axis = axis0 + (lon - 111) * slope * 0.55 + steer * 1.85;
-    const off = lat - axis;
-    const sig = off >= 0 ? 0.98 : 1.75;
-    const jet = Math.exp(-0.5 * Math.pow(off / sig, 2));
-    const dx = lon - p.troughLon;
-    const near = Math.exp(-0.5 * Math.pow(dx / 4.4, 2));
-    const organize = 0.12 + 0.88 * near * near * (0.4 + 0.6 * (p.trough / 100));
-    let u = uDir * wk * 14 * jet * organize;
-    let v = vDir * wk * 12.4 * jet * organize;
-    const slow = 1 - 0.16 * clamp(terrainBlock(lon, lat, u, v), 0, 1);
-    u *= slow;
-    v *= slow;
-    const edge = p.coldEdge + steer * (2.3 + p.trough / 58);
-    const width = 0.62 + 0.4 * (1 - p.cold / 100);
-    const coldK = (p.cold / 100) * smoothstep(edge - width, edge + width * 0.32, lat);
-    u += -4.2 * coldK;
-    v += -9.2 * coldK;
-    const turned = turnRight(u, v, lat, 1);
-    turned.coldK = coldK;
-    turned.highR = mid.highR;
-    return turned;
-  }
-
-  function wind550(lon, lat, p) {
-    const southK = p.westSouth / 100;
-    const midK = p.westMid / 100;
-    const south = Math.exp(-0.5 * Math.pow((lat - p.southLat) / 4.8, 2));
-    const mid = Math.exp(-0.5 * Math.pow((lat - 41) / 6.5, 2));
-    let u = southK * 16 * south + midK * 18 * mid;
-    let v = 0;
-    const dip = (p.trough / 100) * Math.max(0.35, southK);
-    const dx = lon - p.troughLon;
-    const latEnv = Math.exp(-0.5 * Math.pow((lat - p.southLat) / 5.5, 2));
-    const along = Math.exp(-0.5 * Math.pow(dx / 4.4, 2));
-    v += dip * 14 * Math.tanh(dx / 1.9) * latEnv;
-    u -= dip * 6 * smoothstep(-0.5, 3.4, dx) * along * latEnv;
-    const cyc = dip * 4.5 * along * latEnv;
-    u += (lat - p.southLat) / 5.5 * cyc;
-    v += -dx / 4.4 * cyc;
-    const semiLon = 7.4 + (p.high / 100) * 2.2;
-    const semiLat = 3.2 + (p.high / 100) * 1.1;
-    const cx = p.highWest + semiLon * 0.8;
-    const cy = p.highLat;
-    const nx = (lon - cx) / semiLon;
-    const ny = (lat - cy) / semiLat;
-    const r = Math.hypot(nx, ny);
-    const ring = Math.exp(-Math.pow((r - 0.78) / 0.42, 2));
-    const hs = (p.high / 100) * 11 * Math.max(ring, r < 0.45 ? 0.25 : 0);
-    u += ny * hs;
-    v += -nx * hs * 0.9;
-    const outF = (p.high / 100) * 3.6 * Math.exp(-r * r / 0.3);
-    u += nx * outF;
-    v += ny * outF;
-    const turned = turnRight(u, v, lat, 0.35);
-    turned.coldK = 0;
-    turned.highR = r;
-    turned.highCx = cx;
-    turned.highCy = cy;
-    turned.semiLon = semiLon;
-    turned.semiLat = semiLat;
-    return turned;
-  }
-
-  function coldExposure(lat, p, evol, coldK) {
-    if (p.cold < 4) return 0;
-    const depth = smoothstep(evol.coldEdge + 0.4, evol.coldEdge + 3.5, lat);
-    return clamp(coldK * 0.65 + depth * (p.cold / 100) * 0.55, 0, 1);
-  }
-
-  function temperatures(lon, lat, p, evol, w) {
-    const sea = isSea(lon, lat);
-    const expo = coldExposure(lat, p, evol, w.coldK);
-    const winter = p.month <= 3 || p.month >= 11;
-    const Ts = climTemp(lat, p.month, sea) - expo * (winter ? 9 : 5.5);
-    const northerly = smoothstep(1, 8, -w.v);
-    const Tu = tAloft(lat, p.month) - northerly * (p.cold / 100) * 5;
-    const nearEdge = expo * smoothstep(4.2, 0.3, lat - evol.coldEdge);
-    const Tmid = Ts * 0.2 + Tu * 0.35 + 4 + nearEdge * (p.warm / 100) * (winter ? 14 : 2);
-    const heat = smoothstep(13, 26, Ts);
-    const lapse = smoothstep(12, 22, Ts - Tu);
-    const unstable = heat * lapse;
-    return { Ts: Ts, Tu: Tu, Tmid: Tmid, unstable: unstable, sea: sea };
-  }
-
-  function orographic(lon, lat, w, topoAmp) {
-    if (topoAmp < 0.02) return 0;
-    let lift = 0;
-    for (let i = 0; i < TOPO.length; i++) {
-      const z = TOPO[i];
-      const dx = (lon - z.lon) / z.sx;
-      const dy = (lat - z.lat) / z.sy;
-      if (dx * dx + dy * dy > 8) continue;
-      const g = Math.exp(-0.5 * (dx * dx + dy * dy));
-      if (z.side === "east") {
-        const on = smoothstep(-0.2, 0.9, (lon - z.lon) / z.sx);
-        lift += g * z.peak * on * Math.max(0, -w.u) * 0.22;
-      } else if (z.side === "south") {
-        const on = smoothstep(-0.2, 0.9, (z.lat - lat) / z.sy);
-        lift += g * z.peak * on * Math.max(0, -w.v) * 0.22;
-      } else {
-        const hx = g * (-(lon - z.lon) / (z.sx * z.sx));
-        const hy = g * (-(lat - z.lat) / (z.sy * z.sy));
-        const up = Math.max(0, -(w.u * hx + w.v * hy));
-        lift += up * z.peak * 0.16;
+  const land = new Float32Array(N);
+  const topoH = new Float32Array(N);
+  const gradX = new Float32Array(N);
+  const gradY = new Float32Array(N);
+  const sea = new Uint8Array(N);
+  (function buildGeo() {
+    for (let j = 0; j < NJ; j++) {
+      const lat = latOf(j);
+      for (let i = 0; i < NI; i++) {
+        const lon = lonOf(i);
+        const k = idx(i, j);
+        sea[k] = isSea(lon, lat) ? 1 : 0;
+        land[k] = sea[k] ? 0 : 1;
+        let h = 0;
+        let hx = 0;
+        let hy = 0;
+        for (let t = 0; t < TOPO.length; t++) {
+          const z = TOPO[t];
+          const dx = (lon - z.lon) / z.sx;
+          const dy = (lat - z.lat) / z.sy;
+          const g = Math.exp(-0.5 * (dx * dx + dy * dy));
+          const amp = z.peak / 14;
+          h += amp * g;
+          hx += amp * g * (-(lon - z.lon) / (z.sx * z.sx));
+          hy += amp * g * (-(lat - z.lat) / (z.sy * z.sy));
+        }
+        topoH[k] = h;
+        gradX[k] = hx / (111000 * Math.cos(lat * Math.PI / 180));
+        gradY[k] = hy / 111000;
       }
     }
-    return lift * topoAmp;
+    const tmp = new Float32Array(N);
+    for (let pass = 0; pass < 3; pass++) {
+      for (let j = 1; j < NJ - 1; j++) {
+        for (let i = 1; i < NI - 1; i++) {
+          const k = idx(i, j);
+          tmp[k] = (land[k] * 4 + land[k - 1] + land[k + 1] + land[k - NI] + land[k + NI]) / 8;
+        }
+      }
+      for (let k = 0; k < N; k++) land[k] = tmp[k] || land[k];
+    }
+  })();
+
+  function lap(arr, i, j) {
+    const k = idx(i, j);
+    const c = arr[k];
+    return (arr[k + 1] + arr[k - 1] - 2 * c) / DX2 + (arr[k + NI] + arr[k - NI] - 2 * c) / DY2;
   }
 
-  function idx(ix, iy) { return iy * NI + ix; }
-  function lonOf(ix) { return LON0 + ix * DLON; }
-  function latOf(iy) { return LAT0 + iy * DLAT; }
+  function jacob(psi, qq, i, j) {
+    const k = idx(i, j);
+    const pE = psi[k + 1], pW = psi[k - 1], pN = psi[k + NI], pS = psi[k - NI];
+    const qE = qq[k + 1], qW = qq[k - 1], qN = qq[k + NI], qS = qq[k - NI];
+    const pNE = psi[k + NI + 1], pNW = psi[k + NI - 1], pSE = psi[k - NI + 1], pSW = psi[k - NI - 1];
+    const qNE = qq[k + NI + 1], qNW = qq[k + NI - 1], qSE = qq[k - NI + 1], qSW = qq[k - NI - 1];
+    const j1 = (pE - pW) * (qN - qS) - (pN - pS) * (qE - qW);
+    const j2 = pE * (qNE - qSE) - pW * (qNW - qSW) - pN * (qNE - qNW) + pS * (qSE - qSW);
+    const j3 = qN * (pNE - pNW) - qS * (pSE - pSW) - qE * (pNE - pSE) + qW * (pNW - pSW);
+    return (j1 + j2 + j3) / (12 * DX * DY);
+  }
 
-  function sampleGrid(grid, lon, lat) {
+  function zonalMean(arr, out) {
+    for (let j = 0; j < NJ; j++) {
+      let s = 0;
+      let n = 0;
+      for (let i = 1; i < NI - 1; i++) { s += arr[idx(i, j)]; n++; }
+      out[j] = s / n;
+    }
+  }
+
+  function thermalWind(lat, month) {
+    const dlat = 1.2;
+    const south = climTemp(lat - dlat * 0.5, month, false);
+    const north = climTemp(lat + dlat * 0.5, month, false);
+    const dTdy = (north - south) / (dlat * 111000);
+    const shear = -(9.8 * 11000 / (F0 * 295)) * dTdy;
+    return clamp(shear, 0, 28);
+  }
+
+  const psiTstar = new Float64Array(N);
+  const psiCstar = new Float64Array(N);
+  const q1star = new Float64Array(N);
+  const q2star = new Float64Array(N);
+  const landMode = new Float64Array(N);
+  const zrow = new Float64Array(NJ);
+
+  function rebuildTarget(month) {
+    for (let j = 0; j < NJ; j++) {
+      const lat = latOf(j);
+      const shear = thermalWind(lat, month);
+      const dyc = j === 0 ? 0 : (-shear / 2) * DY;
+      const prev = j === 0 ? 0 : psiCstar[idx(0, j - 1)];
+      const zc = prev + dyc;
+      const zt = -U_BAR * j * DY;
+      for (let i = 0; i < NI; i++) {
+        const k = idx(i, j);
+        const tLand = climTemp(lat, month, false);
+        const tSea = climTemp(lat, month, true);
+        const lon = lonOf(i);
+        const bowl = Math.exp(-0.5 * (Math.pow((lon - 97) / 14, 2) + Math.pow((lat - 27) / 11, 2)));
+        landMode[k] = Math.max(0, tLand - tSea) * land[k] * (0.2 + 1.4 * bowl);
+        psiCstar[k] = zc;
+        psiTstar[k] = zt;
+      }
+    }
+    const tmpH = new Float64Array(N);
+    for (let pass = 0; pass < 14; pass++) {
+      for (let j = 1; j < NJ - 1; j++) {
+        for (let i = 1; i < NI - 1; i++) {
+          const k = idx(i, j);
+          tmpH[k] = landMode[k] * 0.4 + (landMode[k - 1] + landMode[k + 1] + landMode[k - NI] + landMode[k + NI]) * 0.15;
+        }
+      }
+      for (let j = 1; j < NJ - 1; j++) {
+        for (let i = 1; i < NI - 1; i++) landMode[idx(i, j)] = tmpH[idx(i, j)];
+      }
+    }
+    for (let k = 0; k < N; k++) {
+      landMode[k] *= 8.5e5;
+      psiCstar[k] += landMode[k];
+    }
+    for (let j = 1; j < NJ - 1; j++) {
+      for (let i = 1; i < NI - 1; i++) {
+        const k = idx(i, j);
+        const p1 = psiTstar[k] - psiCstar[k];
+        const p2 = psiTstar[k] + psiCstar[k];
+        const l1 = lap(psiTstar, i, j) - lap(psiCstar, i, j);
+        const l2 = lap(psiTstar, i, j) + lap(psiCstar, i, j);
+        q1star[k] = l1 + 2 * LAM * psiCstar[k];
+        q2star[k] = l2 - 2 * LAM * psiCstar[k];
+      }
+    }
+    for (let j = 0; j < NJ; j++) {
+      for (let i = 0; i < NI; i++) {
+        if (i > 0 && j > 0 && i < NI - 1 && j < NJ - 1) continue;
+        const ii = clamp(i, 1, NI - 2);
+        const jj = clamp(j, 1, NJ - 2);
+        q1star[idx(i, j)] = q1star[idx(ii, jj)];
+        q2star[idx(i, j)] = q2star[idx(ii, jj)];
+      }
+    }
+  }
+
+  function invert(q1, q2, psiT, psiC) {
+    for (let j = 0; j < NJ; j++) {
+      for (let i = 0; i < NI; i++) {
+        const edge = i === 0 || j === 0 || i === NI - 1 || j === NJ - 1;
+        if (!edge) continue;
+        const k = idx(i, j);
+        psiT[k] = psiTstar[k];
+        psiC[k] = psiCstar[k];
+      }
+    }
+    for (let it = 0; it < SOR_N; it++) {
+      for (let j = 1; j < NJ - 1; j++) {
+        for (let i = 1; i < NI - 1; i++) {
+          const k = idx(i, j);
+          const qt = 0.5 * (q1[k] + q2[k]);
+          const qc = 0.5 * (q2[k] - q1[k]);
+          const nbT = (psiT[k + 1] + psiT[k - 1]) / DX2 + (psiT[k + NI] + psiT[k - NI]) / DY2;
+          const nbC = (psiC[k + 1] + psiC[k - 1]) / DX2 + (psiC[k + NI] + psiC[k - NI]) / DY2;
+          const gT = (nbT - qt) * INV_P;
+          const gC = (nbC - qc) * INV_H;
+          psiT[k] = psiT[k] * (1 - SOR_W) + SOR_W * gT;
+          psiC[k] = psiC[k] * (1 - SOR_W) + SOR_W * gC;
+        }
+      }
+    }
+  }
+
+  function projectLand(arr) {
+    zonalMean(arr, zrow);
+    let num = 0;
+    let den = 0;
+    for (let j = 2; j < NJ - 2; j++) {
+      for (let i = 2; i < NI - 2; i++) {
+        const k = idx(i, j);
+        const anom = landMode[k] - zrowLand[j];
+        const f = arr[k] - zrow[j];
+        num += f * anom;
+        den += anom * anom;
+      }
+    }
+    return den > 1 ? num / den : 0;
+  }
+
+  const zrowLand = new Float64Array(NJ);
+  const zrowC = new Float64Array(NJ);
+  const zrowT = new Float64Array(NJ);
+  const zrowCs = new Float64Array(NJ);
+  const zrowTs = new Float64Array(NJ);
+
+  function heating(psiT, psiC, dest1, dest2) {
+    zonalMean(psiC, zrowC);
+    zonalMean(psiT, zrowT);
+    zonalMean(psiCstar, zrowCs);
+    zonalMean(psiTstar, zrowTs);
+    zonalMean(landMode, zrowLand);
+    const amp = projectLand(psiC);
+    const ampS = projectLand(psiCstar);
+    const dampC = (amp - ampS) / (1.2 * 86400);
+    for (let j = 2; j < NJ - 2; j++) {
+      const pullC = (zrowC[j] - zrowCs[j]) / TAU;
+      const pullT = (zrowT[j] - zrowTs[j]) / TAU;
+      for (let i = 2; i < NI - 2; i++) {
+        const k = idx(i, j);
+        const dPsiC = -pullC - dampC * (landMode[k] - zrowLand[j]);
+        const dqc = -MU * dPsiC;
+        dest1[k] += -dqc;
+        dest2[k] += dqc;
+        void pullT;
+      }
+    }
+  }
+
+  function windsInto(psiT, psiC, u1, v1, u2, v2) {
+    for (let j = 1; j < NJ - 1; j++) {
+      for (let i = 1; i < NI - 1; i++) {
+        const k = idx(i, j);
+        const p1E = psiT[k + 1] - psiC[k + 1];
+        const p1W = psiT[k - 1] - psiC[k - 1];
+        const p1N = psiT[k + NI] - psiC[k + NI];
+        const p1S = psiT[k - NI] - psiC[k - NI];
+        const p2E = psiT[k + 1] + psiC[k + 1];
+        const p2W = psiT[k - 1] + psiC[k - 1];
+        const p2N = psiT[k + NI] + psiC[k + NI];
+        const p2S = psiT[k - NI] + psiC[k - NI];
+        u1[k] = -(p1N - p1S) / (2 * DY);
+        v1[k] = (p1E - p1W) / (2 * DX);
+        u2[k] = -(p2N - p2S) / (2 * DY);
+        v2[k] = (p2E - p2W) / (2 * DX);
+      }
+    }
+  }
+
+  function sampleBilinear(grid, lon, lat) {
     const x = (lon - LON0) / DLON;
     const y = (lat - LAT0) / DLAT;
     if (x < 0 || y < 0 || x > NI - 1 || y > NJ - 1) return 0;
@@ -404,100 +408,315 @@
     const y1 = Math.min(NJ - 1, y0 + 1);
     const tx = x - x0;
     const ty = y - y0;
-    return grid[idx(x0, y0)] * (1 - tx) * (1 - ty) +
-      grid[idx(x1, y0)] * tx * (1 - ty) +
-      grid[idx(x0, y1)] * (1 - tx) * ty +
-      grid[idx(x1, y1)] * tx * ty;
+    const i00 = idx(x0, y0);
+    const i10 = idx(x1, y0);
+    const i01 = idx(x0, y1);
+    const i11 = idx(x1, y1);
+    return grid[i00] * (1 - tx) * (1 - ty) + grid[i10] * tx * (1 - ty) + grid[i01] * (1 - tx) * ty + grid[i11] * tx * ty;
   }
 
-  function boundaryQ(lon, lat, p, w) {
-    const inland = (p.moisture / 100) * 0.28;
-    const fromSW = ((lon < 100 && w.u > 0.4) || (lat < 19.5 && w.v > 0.4))
-      ? (p.moisture / 100) * (0.25 + 0.62 * p.warm / 100)
-      : 0;
-    return Math.max(inland * 0.4, fromSW);
+  function sampleScalar(grid, lon, lat) {
+    return sampleBilinear(grid, lon, lat);
   }
 
-  function buildGrids(p, j, evol, prevQ, dtHours) {
-    const dt = dtHours || 6;
-    const U = new Float32Array(NI * NJ);
-    const V = new Float32Array(NI * NJ);
-    const U5 = new Float32Array(NI * NJ);
-    const V5 = new Float32Array(NI * NJ);
-    const cold = new Float32Array(NI * NJ);
-    for (let iy = 0; iy < NJ; iy++) {
-      const lat = latOf(iy);
-      for (let ix = 0; ix < NI; ix++) {
-        const w = surfaceWind(lonOf(ix), lat, p);
-        const m = wind550(lonOf(ix), lat, p);
-        const k = idx(ix, iy);
-        U[k] = w.u;
-        V[k] = w.v;
-        U5[k] = m.u;
-        V5[k] = m.v;
-        cold[k] = w.coldK;
+  const tend1 = new Float64Array(N);
+  const tend2 = new Float64Array(N);
+  const tendA = new Float64Array(N);
+  const tendB = new Float64Array(N);
+  const q1a = new Float64Array(N);
+  const q2a = new Float64Array(N);
+  const psiTa = new Float64Array(N);
+  const psiCa = new Float64Array(N);
+  const u1w = new Float64Array(N);
+  const v1w = new Float64Array(N);
+  const u2w = new Float64Array(N);
+  const v2w = new Float64Array(N);
+  const zeta = new Float64Array(N);
+  const moistWork = new Float64Array(N);
+  const p1buf = new Float64Array(N);
+  const p2buf = new Float64Array(N);
+
+  function fillLayers(psiT, psiC) {
+    for (let k = 0; k < N; k++) {
+      p1buf[k] = psiT[k] - psiC[k];
+      p2buf[k] = psiT[k] + psiC[k];
+    }
+  }
+
+  function rates(q1, q2, psiT, psiC, dest1, dest2, moist) {
+    dest1.fill(0);
+    dest2.fill(0);
+    fillLayers(psiT, psiC);
+    windsInto(psiT, psiC, u1w, v1w, u2w, v2w);
+    heating(psiT, psiC, dest1, dest2);
+    for (let j = 1; j < NJ - 1; j++) {
+      for (let i = 1; i < NI - 1; i++) {
+        const k = idx(i, j);
+        const z1 = lap(p1buf, i, j);
+        zeta[k] = z1;
+        const rough = (sea[k] ? 0.4 : 1) * (1 + 2.4 * Math.min(1.2, topoH[k]));
+        dest1[k] += -jacob(p1buf, q1, i, j) - BETA * v1w[k] + NU * lap(q1, i, j) - R_EK * rough * z1;
+        dest2[k] += -jacob(p2buf, q2, i, j) - BETA * v2w[k] + NU * lap(q2, i, j) - R_UP * lap(p2buf, i, j);
       }
     }
-    const conv = new Float32Array(NI * NJ);
-    const aloft = new Float32Array(NI * NJ);
-    const q = new Float32Array(NI * NJ);
-    let sumQ = 0;
-    for (let iy = 0; iy < NJ; iy++) {
-      const lat = latOf(iy);
+  }
+
+  function dynamics(q1, q2, psiT, psiC, moist, month) {
+    rates(q1, q2, psiT, psiC, tend1, tend2, moist);
+    for (let k = 0; k < N; k++) {
+      q1a[k] = q1[k] + DT * tend1[k];
+      q2a[k] = q2[k] + DT * tend2[k];
+    }
+    sponge(q1a, q2a);
+    invert(q1a, q2a, psiTa, psiCa);
+    rates(q1a, q2a, psiTa, psiCa, tendA, tendB, moist);
+    for (let k = 0; k < N; k++) {
+      const n1 = q1[k] + 0.5 * DT * (tend1[k] + tendA[k]);
+      const n2 = q2[k] + 0.5 * DT * (tend2[k] + tendB[k]);
+      q1[k] = Number.isFinite(n1) ? n1 : q1star[k];
+      q2[k] = Number.isFinite(n2) ? n2 : q2star[k];
+    }
+    sponge(q1, q2);
+    invert(q1, q2, psiT, psiC);
+    for (let k = 0; k < N; k++) {
+      if (!Number.isFinite(psiT[k]) || !Number.isFinite(psiC[k]) || Math.abs(q1[k]) > 5e-4) {
+        psiT[k] = psiTstar[k];
+        psiC[k] = psiCstar[k];
+        q1[k] = q1star[k];
+        q2[k] = q2star[k];
+      }
+    }
+    fillLayers(psiT, psiC);
+    windsInto(psiT, psiC, u1w, v1w, u2w, v2w);
+    let hot = false;
+    for (let k = 0; k < N; k++) {
+      if (Math.hypot(u1w[k], v1w[k]) > 32 || Math.hypot(u2w[k], v2w[k]) > 42) {
+        q1[k] = 0.35 * q1[k] + 0.65 * q1star[k];
+        q2[k] = 0.35 * q2[k] + 0.65 * q2star[k];
+        hot = true;
+      }
+    }
+    if (hot) {
+      invert(q1, q2, psiT, psiC);
+      fillLayers(psiT, psiC);
+      windsInto(psiT, psiC, u1w, v1w, u2w, v2w);
+    }
+    for (let j = 1; j < NJ - 1; j++) {
+      for (let i = 1; i < NI - 1; i++) zeta[idx(i, j)] = lap(p1buf, i, j);
+    }
+    advectMoist(moist, month);
+  }
+
+  function sponge(q1, q2) {
+    for (let j = 0; j < NJ; j++) {
+      for (let i = 0; i < NI; i++) {
+        const edge = Math.min(i, j, NI - 1 - i, NJ - 1 - j);
+        if (edge >= 3) continue;
+        const s = 0.025 * (1 - edge / 3);
+        const k = idx(i, j);
+        q1[k] = q1[k] * (1 - s) + q1star[k] * s;
+        q2[k] = q2[k] * (1 - s) + q2star[k] * s;
+      }
+    }
+  }
+
+  function rainAtCell(i, j, moist) {
+    const k = idx(i, j);
+    if (i < 1 || j < 1 || i > NI - 2 || j > NJ - 2) return { syn: 0, oro: 0, total: 0 };
+    const zE = zeta[k + 1] || zeta[k];
+    const zW = zeta[k - 1] || zeta[k];
+    const zN = zeta[k + NI] || zeta[k];
+    const zS = zeta[k - NI] || zeta[k];
+    const pva = -(u1w[k] * (zE - zW) / (2 * DX) + v1w[k] * (zN - zS) / (2 * DY));
+    const up = -(u1w[k] * gradX[k] + v1w[k] * gradY[k]);
+    const oro = Math.max(0, up) * 70000;
+    const q = clamp(moist[k], 0, 1.2);
+    const qPow = Math.pow(q, 2.2);
+    const syn = qPow * pile(Math.max(0, pva) / PVA_REF) * SYN_K;
+    const hill = qPow * pile(oro) * ORO_K;
+    const total = compress(Math.max(0, syn + hill));
+    return { syn: syn, oro: hill, total: total };
+  }
+
+  function advectMoist(moist, month) {
+    for (let j = 0; j < NJ; j++) {
+      const lat = latOf(j);
       const cos = Math.cos(lat * Math.PI / 180) || 0.7;
-      for (let ix = 0; ix < NI; ix++) {
-        const lon = lonOf(ix);
-        const k = idx(ix, iy);
-        const iE = Math.min(NI - 1, ix + 1);
-        const iW = Math.max(0, ix - 1);
-        const jN = Math.min(NJ - 1, iy + 1);
-        const jS = Math.max(0, iy - 1);
-        const dxm = (iE - iW) * DLON * 111000 * cos;
-        const dym = (jN - jS) * DLAT * 111000;
-        const du = (U[idx(iE, iy)] - U[idx(iW, iy)]) / dxm;
-        const dv = (V[idx(ix, jN)] - V[idx(ix, jS)]) / dym;
-        conv[k] = -(du + dv) * 1e5;
-        const du5 = (U5[idx(iE, iy)] - U5[idx(iW, iy)]) / dxm;
-        const dv5 = (V5[idx(ix, jN)] - V5[idx(ix, jS)]) / dym;
-        aloft[k] = (du5 + dv5) * 1e5;
-        let qq;
-        if (!prevQ) {
-          const south = 1 - smoothstep(30, 46, lat);
-          qq = (p.moisture / 100) * (0.42 + 0.5 * south);
-          if (isSea(lon, lat)) qq += (p.moisture / 100) * 0.34 * smoothstep(14, 28, climTemp(lat, p.month, true));
-          if ((lon < 103 && lat < 30) || lat < 21) qq = Math.max(qq, (p.moisture / 100) * (0.4 + 0.5 * p.warm / 100));
-          qq *= j.moist * (0.9 + 0.2 * hash(ix, iy, j.noise));
+      for (let i = 0; i < NI; i++) {
+        const k = idx(i, j);
+        const u = u1w[k];
+        const v = v1w[k];
+        const dlon = u * DT / (111000 * cos);
+        const dlat = v * DT / 111000;
+        let qq = sampleScalar(moist, lonOf(i) - dlon, lat - dlat);
+        if (!qq && (i < 2 || j < 2)) qq = moist[k];
+        const lon = lonOf(i);
+        if (sea[k]) {
+          const sst = climTemp(lat, month, true);
+          const qsat = 0.55 + 0.5 * smoothstep(18, 29, sst);
+          qq += (qsat - qq) * (DT / (14 * 3600));
         } else {
-          const u = U[k];
-          const v = V[k];
-          const dlon = u * 3.6 * dt / (111 * cos);
-          const dlat = v * 3.6 * dt / 111;
-          qq = sampleGrid(prevQ, lon - dlon, lat - dlat);
-          const inflow = boundaryQ(lon, lat, p, { u: u, v: v });
-          if ((ix < 2 && u > 0) || (iy < 2 && v > 0)) qq = Math.max(qq, inflow);
-          if (isSea(lon, lat)) {
-            const sst = climTemp(lat, p.month, true);
-            const room = Math.max(0, 1.08 - qq);
-            qq += (p.evap / 100) * smoothstep(8, 28, sst) * room * 0.055 * dt;
-          }
+          const qland = 0.16 + 0.28 * (1 - smoothstep(24, 46, lat));
+          qq += (qland - qq) * (DT / (90 * 3600));
         }
-        q[k] = clamp(qq, 0, 1.2);
-        sumQ += q[k];
+        const rr = rainAtCell(i, j, moist);
+        qq *= Math.exp(-rr.total * (DT / 3600) / 32);
+        if (i < 2 && v > 0.4) qq = Math.max(qq, 0.55 + 0.3 * smoothstep(18, 28, climTemp(lat, month, true)));
+        moistWork[k] = clamp(qq, 0, 1.15);
       }
     }
-    if (prevQ) {
-      for (let k = 0; k < q.length; k++) {
-        const lift = Math.max(0, conv[k]);
-        const piled = lift * lift / (lift + 0.85);
-        q[k] = q[k] * Math.exp(-piled * 0.02 * dt);
-      }
-    }
-    let mean = 0;
-    for (let k = 0; k < q.length; k++) mean += q[k];
-    return { q: q, conv: conv, aloft: aloft, U: U, V: V, cold: cold, meanQ: mean / q.length, sumHold: sumQ };
+    for (let k = 0; k < N; k++) moist[k] = moistWork[k];
   }
 
-  const cache = { seed: null, states: [], j: null };
+  function mulberry(seed) {
+    let a = (seed || 1) >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  const live = {
+    seed: 0,
+    q1: new Float64Array(N),
+    q2: new Float64Array(N),
+    psiT: new Float64Array(N),
+    psiC: new Float64Array(N),
+    moist: new Float64Array(N),
+    ready: false
+  };
+
+  function initLive(seed) {
+    const rnd = mulberry(seed || 1);
+    const date = dateOf(0);
+    rebuildTarget(date.month);
+    for (let k = 0; k < N; k++) {
+      live.psiT[k] = psiTstar[k];
+      live.psiC[k] = psiCstar[k];
+      live.q1[k] = q1star[k];
+      live.q2[k] = q2star[k];
+    }
+    for (let n = 0; n < 5; n++) {
+      const kx = 1 + Math.floor(rnd() * 3);
+      const ky = 1 + Math.floor(rnd() * 2);
+      const ph = rnd() * Math.PI * 2;
+      const amp = 1.1e-5 * (0.75 + rnd());
+      for (let j = 1; j < NJ - 1; j++) {
+        const sy = Math.sin(Math.PI * ky * j / (NJ - 1));
+        for (let i = 1; i < NI - 1; i++) {
+          const s = Math.sin(2 * Math.PI * kx * i / NI + ph) * sy;
+          live.q1[idx(i, j)] += amp * s;
+          live.q2[idx(i, j)] += amp * 0.65 * s;
+        }
+      }
+    }
+    const moistScale = 0.9 + 0.2 * rnd();
+    for (let j = 0; j < NJ; j++) {
+      const lat = latOf(j);
+      for (let i = 0; i < NI; i++) {
+        const k = idx(i, j);
+        const south = 1 - smoothstep(26, 48, lat);
+        let qq = (0.28 + 0.5 * south) * moistScale;
+        if (sea[k]) qq += 0.22 * smoothstep(16, 28, climTemp(lat, 6, true));
+        qq += 0.03 * Math.sin(i * 0.35 + rnd() * 0.2) * Math.sin(j * 0.28);
+        live.moist[k] = clamp(qq, 0.05, 1.1);
+      }
+    }
+    invert(live.q1, live.q2, live.psiT, live.psiC);
+    live.seed = seed || 1;
+    live.ready = true;
+    live.month = date.month;
+  }
+
+  function snapshot(hourIndex) {
+    const t = hourIndex * STEP_H;
+    const date = dateOf(t);
+    windsInto(live.psiT, live.psiC, u1w, v1w, u2w, v2w);
+    for (let j = 1; j < NJ - 1; j++) {
+      for (let i = 1; i < NI - 1; i++) zeta[idx(i, j)] = lap(live.psiT, i, j) - lap(live.psiC, i, j);
+    }
+    const u = new Float32Array(N);
+    const v = new Float32Array(N);
+    const u2 = new Float32Array(N);
+    const v2 = new Float32Array(N);
+    const moist = new Float32Array(N);
+    const rain = new Float32Array(N);
+    const rainO = new Float32Array(N);
+    const meanR = new Float32Array(N);
+    const meanO = new Float32Array(N);
+    let sumQ = 0;
+    for (let k = 0; k < N; k++) {
+      u[k] = u1w[k];
+      v[k] = v1w[k];
+      u2[k] = u2w[k];
+      v2[k] = v2w[k];
+      moist[k] = live.moist[k];
+      sumQ += live.moist[k];
+      const i = k % NI;
+      const j = (k / NI) | 0;
+      if (hourIndex > 0) {
+        rain[k] = peakR[k];
+        rainO[k] = accR[k] > 0 ? peakR[k] * (accO[k] / accR[k]) : 0;
+        meanR[k] = accR[k] / STEP_H;
+        meanO[k] = accO[k] / STEP_H;
+      } else {
+        const rr = rainAtCell(i, j, live.moist);
+        rain[k] = rr.total;
+        rainO[k] = Math.min(rr.total, Math.max(0, rr.oro));
+        meanR[k] = rr.total;
+        meanO[k] = rainO[k];
+      }
+    }
+    return {
+      t: t,
+      u: u,
+      v: v,
+      u2: u2,
+      v2: v2,
+      moist: moist,
+      rain: rain,
+      rainO: rainO,
+      meanR: meanR,
+      meanO: meanO,
+      meanQ: sumQ / N,
+      month: date.month,
+      day: date.day,
+      hour: date.hour
+    };
+  }
+
+  const accR = new Float32Array(N);
+  const accO = new Float32Array(N);
+  const peakR = new Float32Array(N);
+
+  function step6h() {
+    const tNext = (cache.states.length) * STEP_H;
+    const month = dateOf(tNext).month;
+    if (month !== live.month) {
+      rebuildTarget(month);
+      live.month = month;
+    }
+    accR.fill(0);
+    accO.fill(0);
+    peakR.fill(0);
+    const dh = DT / 3600;
+    for (let s = 0; s < SUBS; s++) {
+      dynamics(live.q1, live.q2, live.psiT, live.psiC, live.moist, live.month);
+      for (let j = 1; j < NJ - 1; j++) {
+        for (let i = 1; i < NI - 1; i++) {
+          const k = idx(i, j);
+          const rr = rainAtCell(i, j, live.moist);
+          accR[k] += rr.total * dh;
+          accO[k] += Math.min(rr.total, Math.max(0, rr.oro)) * dh;
+          if (rr.total > peakR[k]) peakR[k] = rr.total;
+        }
+      }
+    }
+  }
+
+  const cache = { seed: null, states: [] };
   const totals = { prov: {}, city: {}, samples: null };
 
   function resetTotals() {
@@ -505,29 +724,25 @@
     totals.city = {};
   }
 
-  function ensure(j, step) {
-    if (cache.seed !== j.seed) {
-      cache.seed = j.seed;
-      cache.j = j;
+  function ensure(seed, step) {
+    if (cache.seed !== seed) {
+      cache.seed = seed;
       cache.states = [];
+      live.ready = false;
       resetTotals();
     }
+    if (!live.ready) initLive(seed);
     while (cache.states.length <= step) {
       const n = cache.states.length;
-      const t = n * STEP_H;
-      const clim = climate(t, j);
-      const prev = n === 0 ? null : cache.states[n - 1].q;
-      const grids = buildGrids(clim, j, clim, prev, n === 0 ? STEP_H : STEP_H);
-      grids.clim = clim;
-      grids.evol = clim;
-      grids.t = t;
-      cache.states.push(grids);
-      if (n > 0 && totals.samples) addTotals(grids, STEP_H);
+      if (n > 0) step6h();
+      const frame = snapshot(n);
+      cache.states.push(frame);
+      if (n > 0 && totals.samples) addTotals(frame, STEP_H);
     }
     return cache.states[step];
   }
 
-  function mixGrid(a, b, f) {
+  function mix(a, b, f) {
     const g = new Float32Array(a.length);
     const o = 1 - f;
     for (let i = 0; i < a.length; i++) g[i] = a[i] * o + b[i] * f;
@@ -535,60 +750,66 @@
   }
 
   function fieldAt(t, seed) {
-    const j = realization(seed == null ? 1 : seed);
+    const sd = seed == null ? 1 : seed;
     const tt = clamp(t || 0, 0, SEASON_HOURS);
     const step = Math.floor(tt / STEP_H);
     const f = (tt - step * STEP_H) / STEP_H;
-    const a = ensure(j, step);
-    const clim = climate(tt, j);
-    let q = a.q;
-    let conv = a.conv;
-    let aloft = a.aloft;
-    let meanQ = a.meanQ;
+    const a = ensure(sd, step);
+    let u = a.u, v = a.v, u2 = a.u2, v2 = a.v2, moist = a.moist, rain = a.rain, rainO = a.rainO, meanR = a.meanR, meanO = a.meanO, meanQ = a.meanQ;
+    let month = a.month, day = a.day, hour = a.hour;
     if (f > 0.02 && step + 1 <= Math.floor(SEASON_HOURS / STEP_H)) {
-      const b = ensure(j, step + 1);
-      q = mixGrid(a.q, b.q, f);
-      conv = mixGrid(a.conv, b.conv, f);
-      aloft = mixGrid(a.aloft, b.aloft, f);
+      const b = ensure(sd, step + 1);
+      u = mix(a.u, b.u, f);
+      v = mix(a.v, b.v, f);
+      u2 = mix(a.u2, b.u2, f);
+      v2 = mix(a.v2, b.v2, f);
+      moist = mix(a.moist, b.moist, f);
+      rain = mix(a.rain, b.rain, f);
+      rainO = mix(a.rainO, b.rainO, f);
+      meanR = mix(a.meanR, b.meanR, f);
+      meanO = mix(a.meanO, b.meanO, f);
       meanQ = a.meanQ * (1 - f) + b.meanQ * f;
+      const date = dateOf(tt);
+      month = date.month;
+      day = date.day;
+      hour = date.hour;
     }
-    const q0 = cache.states[0].meanQ || 0.3;
+    const clim = { _n: 1, month: month, day: day, startHour: hour === 24 ? 0 : hour, t: tt };
     return {
       t: tt,
-      hour: clim.startHour === 24 ? 0 : clim.startHour,
-      j: j,
-      q: q,
-      conv: conv,
-      aloft: aloft,
-      evol: clim,
-      clim: clim,
+      hour: clim.startHour,
+      u: u,
+      v: v,
+      u2: u2,
+      v2: v2,
+      moist: moist,
+      rain: rain,
+      rainO: rainO,
+      meanR: meanR,
+      meanO: meanO,
       meanQ: meanQ,
-      life: clamp(meanQ / Math.max(0.15, q0), 0, 1.3),
-      troughLon: clim.troughLon,
-      coldEdge: clim.coldEdge,
-      sthWest: clim.highWest,
-      sthLat: clim.highLat
+      life: clamp(meanQ / 0.55, 0, 1.4),
+      clim: clim,
+      evol: clim,
+      j: { seed: sd }
     };
   }
 
-  function addTotals(grids, dt) {
+  function addTotals(frame, dt) {
     const field = {
-      t: grids.t,
-      hour: grids.clim.startHour === 24 ? 0 : grids.clim.startHour,
-      j: cache.j,
-      q: grids.q,
-      conv: grids.conv,
-      aloft: grids.aloft,
-      evol: grids.clim,
-      clim: grids.clim,
-      meanQ: grids.meanQ,
-      life: 1
+      t: frame.t,
+      rain: frame.rain,
+      rainO: frame.rainO,
+      moist: frame.moist,
+      u: frame.u,
+      v: frame.v,
+      clim: { _n: 1, month: frame.month, day: frame.day, startHour: frame.hour }
     };
     const bucket = {};
     const count = {};
     for (let i = 0; i < totals.samples.length; i++) {
       const s = totals.samples[i];
-      const mm = rain(s.lon, s.lat, grids.clim, field, { wind: false }).total * dt;
+      const mm = Math.max(0, sampleScalar(frame.meanR, s.lon, s.lat)) * dt;
       totals.city[s.name] = (totals.city[s.name] || 0) + mm;
       bucket[s.prov] = (bucket[s.prov] || 0) + mm;
       count[s.prov] = (count[s.prov] || 0) + 1;
@@ -598,16 +819,6 @@
     });
   }
 
-  function afternoon(hour) {
-    const x = hour - 16;
-    return Math.exp(-(x * x) / (2 * 3.1 * 3.1));
-  }
-
-  function compress(total) {
-    if (total <= 55) return total;
-    return 55 + 80 * (1 - Math.exp(-(total - 55) / 48));
-  }
-
   function ptypeOf(temp, month) {
     if (temp.Ts >= 0) return "rain";
     if (month >= 5 && month <= 9) return "snow";
@@ -615,218 +826,61 @@
     return "snow";
   }
 
-  function highInner(w, p) {
-    if (p.high < 8 || !w || w.highR == null) return 0;
-    return smoothstep(0.62, 0.22, w.highR) * (p.high / 100);
-  }
-
-  function envelope(lon, lat, p, field, w, mid) {
-    const q = sampleGrid(field.q, lon, lat);
-    const conv = sampleGrid(field.conv, lon, lat);
-    const aloft = field.aloft ? sampleGrid(field.aloft, lon, lat) : 0;
-    const oro = orographic(lon, lat, w, p.topo / 100);
-    const temp = temperatures(lon, lat, p, field.evol, w);
-    const day = afternoon(field.hour);
-    const qPow = Math.pow(clamp(q, 0, 1.2), 1.05);
-    const lift = Math.max(0, conv) + 0.45 * Math.max(0, aloft);
-    function pile(x) {
-      const a = Math.max(0, x);
-      return a * a / (a + 0.85);
-    }
-    const syn = qPow * pile(lift) * 6.5;
-    const hill = qPow * pile(oro * 1.15) * 2.6;
-    const heat = temp.unstable * day * Math.pow(qPow, 1.4);
-    const buoy = heat * pile(0.45 * heat + lift * 1.15 + oro * 0.75) * 13;
-    const dryHigh = highInner(mid, p);
-    const kill = Math.min(0.92, dryHigh);
-    return {
-      q: q,
-      conv: conv,
-      oro: oro,
-      temp: temp,
-      syn: syn * (1 - kill),
-      hill: hill * (1 - 0.55 * kill),
-      buoy: buoy * (1 - 0.96 * kill),
-      suppress: dryHigh
-    };
-  }
-
   const ZERO_WIND = { u: 0, v: 0, speed: 0 };
   const GRID_OUT = { total: 0, dominant: "none", suppress: 0, flux: 0, windU: 0, windV: 0, windS: 0 };
 
   function rain(lon, lat, params, field, opts) {
-    const p = params && params._n ? params : normalize(params);
-    if (!field || !field.q) field = fieldAt(0, 1);
-    if (lat < 16.2 || lat > 54.2 || lon < 96 || lon > 128) {
-      if (opts && opts.out) {
-        opts.out.total = 0;
-        opts.out.dominant = "none";
-        opts.out.suppress = 0;
-        opts.out.flux = 0;
-        opts.out.windU = 0;
-        opts.out.windV = 0;
-        opts.out.windS = 0;
-        return opts.out;
-      }
-      return { total: 0, parts: { synoptic: 0, oro: 0, convect: 0 }, dominant: "none", suppress: 0, flux: 0, wind: ZERO_WIND, ptype: "rain" };
-    }
-    const use = field && field.clim ? field.clim : p;
-    const w = surfaceWind(lon, lat, use);
-    const mid = wind550(lon, lat, use);
-    const env = envelope(lon, lat, use, field, w, mid);
-    const echo = radarEcho(lon, lat, field.t, field.j.noise, clamp(1 - field.life, 0, 1) * 0.55);
-    const tex = Math.pow(clamp(echo, 0, 1.25), 1.2);
-    let syn = env.syn * tex * field.j.amp;
-    let hill = env.hill * tex * field.j.amp;
-    const cell = Math.pow(Math.max(0, echo - 0.5), 1.35);
-    let buoy = env.buoy * cell * field.j.amp;
-    let sum = Math.max(0, syn + hill + buoy);
-    const total = compress(sum);
-    if (sum > 0) {
-      const sc = total / sum;
-      syn *= sc;
-      hill *= sc;
-      buoy *= sc;
-    }
-    const parts = { synoptic: syn, oro: hill, convect: buoy };
+    if (!field || !field.rain) field = fieldAt(0, 1);
+    const total = Math.max(0, sampleScalar(field.rain, lon, lat));
+    const hill = Math.max(0, sampleScalar(field.rainO, lon, lat));
+    const syn = Math.max(0, total - hill);
+    const moist = sampleScalar(field.moist, lon, lat);
+    const u = sampleScalar(field.u, lon, lat);
+    const v = sampleScalar(field.v, lon, lat);
+    const month = field.clim ? field.clim.month : 7;
+    const Ts = climTemp(lat, month, isSea(lon, lat));
+    const Tu = tAloft(lat, month);
+    const Tmid = Ts * 0.35 + Tu * 0.45 + 2;
+    const temp = { Ts: Ts, Tu: Tu, Tmid: Tmid };
+    const ptype = total < 0.15 ? "rain" : ptypeOf(temp, month);
+    const parts = { synoptic: syn, oro: hill, convect: 0 };
     let dominant = "none";
-    let best = 0.2;
-    if (syn > best) { best = syn; dominant = "synoptic"; }
-    if (hill > best) { best = hill; dominant = "oro"; }
-    if (buoy > best) { best = buoy; dominant = "convect"; }
-    const ptype = total < 0.15 ? "rain" : ptypeOf(env.temp, use.month);
-    const wind = (opts && opts.wind === false) ? ZERO_WIND : { u: w.u, v: w.v, speed: w.speed };
+    if (syn >= hill && syn > 0.2) dominant = "synoptic";
+    else if (hill > 0.2) dominant = "oro";
+    const wind = (opts && opts.wind === false) ? ZERO_WIND : { u: u, v: v, speed: Math.hypot(u, v) };
     if (opts && opts.out) {
       const o = opts.out;
       o.total = total;
       o.dominant = dominant;
-      o.suppress = env.suppress;
-      o.flux = env.q;
+      o.suppress = 0;
+      o.flux = moist;
       o.windU = wind.u;
       o.windV = wind.v;
       o.windS = wind.speed;
       return o;
     }
-    return { total: total, parts: parts, dominant: dominant, suppress: env.suppress, flux: env.q, wind: wind, ptype: ptype, temp: env.temp };
+    return { total: total, parts: parts, dominant: dominant, suppress: 0, flux: moist, wind: wind, ptype: ptype, temp: temp };
+  }
+
+  function upperWindAt(lon, lat, params, field) {
+    if (!field || !field.u2) field = fieldAt(0, 1);
+    const u = sampleScalar(field.u2, lon, lat);
+    const v = sampleScalar(field.v2, lon, lat);
+    return { u: u, v: v, speed: Math.hypot(u, v) };
   }
 
   function windAt(lon, lat, params, field) {
-    const p = field && field.clim ? field.clim : (params && params._n ? params : normalize(params));
-    const w = surfaceWind(lon, lat, p);
-    return { u: w.u, v: w.v, speed: w.speed };
+    if (!field || !field.u) field = fieldAt(0, 1);
+    const u = sampleScalar(field.u, lon, lat);
+    const v = sampleScalar(field.v, lon, lat);
+    return { u: u, v: v, speed: Math.hypot(u, v) };
   }
 
-  function wind550At(lon, lat, params, field) {
-    const p = field && field.clim ? field.clim : (params && params._n ? params : normalize(params));
-    const w = wind550(lon, lat, p);
-    return { u: w.u, v: w.v, speed: w.speed };
-  }
-
-  function lineBySamples(xs, ys) {
-    const pts = [];
-    for (let i = 0; i < xs.length; i++) {
-      if (ys[i] == null) continue;
-      pts.push([xs[i], ys[i]]);
-    }
-    return pts;
-  }
-
-  function geometry(params, field) {
-    if (!field || !field.conv) field = fieldAt(0, 1);
-    const p = field.clim || (params && params._n ? params : normalize(params));
-    const evol = field.evol;
-    const cold = [];
-    const squall = [];
-    const gust = [];
-    let sharp = 0;
-    let broad = 0;
-    let samples = 0;
-    if (p.cold > 22) {
-      for (let lon = 100; lon <= 124; lon += 0.7) {
-        let best = 0;
-        let blat = null;
-        let side = 0;
-        for (let lat = evol.coldEdge - 2.2; lat <= evol.coldEdge + 2.4; lat += 0.35) {
-          const c = sampleGrid(field.conv, lon, lat);
-          if (c > best) {
-            best = c;
-            blat = lat;
-            side = sampleGrid(field.conv, lon, lat - 1.1);
-          }
-        }
-        if (best > 0.28 && blat != null) {
-          cold.push([lon, blat]);
-          samples++;
-          if (best > 0.7 && best > side * 1.7) {
-            sharp++;
-            squall.push([lon, blat]);
-            gust.push([lon, blat - 0.38]);
-          } else broad++;
-        }
-      }
-    }
-    const squallOn = p.month >= 5 && sharp >= 8 && sharp > broad && p.moisture > 55 && p.cold > 45;
-    const meiyuOn = !squallOn && samples > 8 && p.warm > 28 && p.cold > 16 && p.cold < 68 && evol.coldEdge > 25 && evol.coldEdge < 35;
-    const frontOn = cold.length > 8 && !meiyuOn && !squallOn;
-    const trough = [];
-    const troughOn = p.trough > 22;
-    if (troughOn) {
-      for (let lat = p.southLat - 5; lat <= p.southLat + 5.5; lat += 0.45) {
-        const bow = -1.15 * (1 - Math.pow((lat - p.southLat) / 6, 2));
-        trough.push([p.troughLon + bow * (p.trough / 100), lat]);
-      }
-    }
-    function follow(lat0, lon0) {
-      const pts = [];
-      let lon = lon0;
-      let lat = lat0;
-      for (let i = 0; i < 10; i++) {
-        const w = wind550(lon, lat, p);
-        if (w.speed < 6) break;
-        pts.push([lon, lat]);
-        lon += w.u * 0.18;
-        lat += w.v * 0.045;
-        if (lon > 127 || lat > 52 || lat < 18) break;
-      }
-      return pts.length > 3 ? pts : [];
-    }
-    const jet = follow(p.southLat || 26, 99);
-    const ncJet = follow(41, 100);
-    const highOn = p.high > 18;
-    const wC = wind550(p.highWest, p.highLat, p);
-    const sth588 = [];
-    if (highOn) {
-      const cx = wC.highCx;
-      const cy = wC.highCy;
-      for (let i = 0; i <= 72; i++) {
-        const th = (i / 72) * Math.PI * 2;
-        sth588.push([cx + wC.semiLon * Math.cos(th), cy + wC.semiLat * Math.sin(th)]);
-      }
-    }
-    field.troughOn = troughOn;
-    field.frontOn = frontOn;
-    field.meiyuOn = meiyuOn;
-    field.squallOn = squallOn;
-    field.highOn = highOn;
-    field.meiyuLat = evol.coldEdge;
+  function geometry() {
     return {
-      cold: frontOn ? cold : [],
-      meiyu: meiyuOn ? cold.slice() : [],
-      squall: squallOn ? squall : [],
-      gust: squallOn ? gust : [],
-      trough: trough,
-      troughContours: [],
-      shear: [],
-      sth588: sth588,
-      sth592: [],
-      sthCenter: highOn ? [wC.highCx, wC.highCy] : null,
-      sthWest: highOn ? [evol.highWest, evol.highLat] : null,
-      jet: jet,
-      ncJet: ncJet,
-      ncBand: [],
-      vortices: [],
-      mongo: null,
-      coldVortex: null,
+      cold: [], meiyu: [], squall: [], gust: [], trough: [], troughContours: [],
+      shear: [], sth588: [], sth592: [], sthCenter: null, sthWest: null,
+      jet: [], ncJet: [], ncBand: [], vortices: [], mongo: null, coldVortex: null,
       qinhuai: QINHUAI,
       topo: TOPO.map(function (z) { return { name: z.name, lon: z.lon, lat: z.lat, rx: z.sx * 0.72, ry: z.sy * 0.72 }; })
     };
@@ -835,17 +889,16 @@
   function seasonName(month) {
     if (month <= 2 || month === 12) return "隆冬";
     if (month <= 4) return "春季";
-    if (month === 5) return "华南前汛期";
-    if (month <= 7) return "盛夏";
-    if (month === 8) return "盛夏";
+    if (month === 5) return "初夏";
+    if (month <= 8) return "盛夏";
     if (month <= 10) return "秋季";
     return "初冬";
   }
 
   function dominantLabel(key) {
-    if (key === "synoptic") return "气流辐合";
-    if (key === "oro") return "地形抬升";
-    if (key === "convect") return "对流";
+    if (key === "synoptic") return "风场里的上升";
+    if (key === "oro") return "山地把风抬起来";
+    if (key === "convect") return "近地面偏暖";
     return "没有明显的抬升";
   }
 
@@ -901,6 +954,7 @@
       return { name: c.name, prov: c.prov, lon: c.lon, lat: c.lat };
     });
     cache.seed = null;
+    live.ready = false;
     resetTotals();
   }
 
@@ -914,21 +968,18 @@
   }
 
   function series(params, lon, lat, duration, step, seed) {
-    const dt = step || 1;
+    const dt = step || 6;
     const out = [];
     const end = Math.max(0, duration || 0);
-    const p = normalize(params);
     for (let t = 0; t <= end + 1e-6; t += dt) {
-      const field = prepare(p, t, seed);
-      const r = rain(lon, lat, p, field, { wind: false });
+      const field = fieldAt(t, seed == null ? 1 : seed);
+      const r = rain(lon, lat, field.clim, field, { wind: false });
       out.push({ t: Math.round(t * 10) / 10, mm: r.total, dominant: r.dominant, ptype: r.ptype });
     }
     return out;
   }
 
   function summarize(params, field, points) {
-    const p = field && field.clim ? field.clim : (params && params._n ? params : normalize(params));
-    geometry(p, field);
     let sum = 0;
     let n = 0;
     let frz = 0;
@@ -936,36 +987,27 @@
     const max = { mm: -1, name: "—", lon: 0, lat: 0 };
     for (let i = 0; i < points.length; i++) {
       const pt = points[i];
-      const r = rain(pt.lon, pt.lat, p, field, { wind: false });
+      const r = rain(pt.lon, pt.lat, field.clim, field, { wind: false });
       n++;
       sum += r.total;
       if (r.ptype === "freezing" && r.total >= 0.3) frz++;
       if (r.ptype === "snow" && r.total >= 0.3) snow++;
-      if (r.total > max.mm) max.mm = r.total, max.name = pt.name || "该点", max.lon = pt.lon, max.lat = pt.lat;
+      if (r.total > max.mm) {
+        max.mm = r.total;
+        max.name = pt.name || "该点";
+        max.lon = pt.lon;
+        max.lat = pt.lat;
+      }
     }
     const mean = n ? sum / n : 0;
-    let headline;
-    if (field.life < 0.45 && field.t > 8) {
-      headline = "水汽被雨水消耗掉一截，雨势转弱，不会一直下到结束。";
-    } else if (field.squallOn) {
-      headline = "偏北风和暖湿风挤成一条窄的辐合带，下层又比上层暖，所以收成一条对流线。";
-    } else if (field.meiyuOn) {
-      headline = "暖湿风和冷风在 " + field.coldEdge.toFixed(0) + "°N 附近相遇，雨带停在交汇的地方。";
-    } else if (field.troughOn && p.trough > 40) {
-      headline = "南支西风向南弯曲，槽线大约在 " + field.troughLon.toFixed(1) + "°E。有水汽时，雨在槽前，不在一条画好的线上。";
-    } else if (field.frontOn && p.cold > 55) {
-      headline = "偏北风的前缘大约在 " + field.coldEdge.toFixed(1) + "°N，暖空气被抬起来的地方才有雨。";
-    } else if (p.warm > 50 && p.topo > 40) {
-      headline = "暖湿风把海上的水汽送上来，迎风的山地把气流抬升。";
-    } else if (mean < 0.4) {
-      headline = "水汽或抬升不够，大部分地方几乎没有雨。";
-    } else {
-      headline = "雨跟着风、水汽和抬升走，没有单独放上去的雨带。";
-    }
-    if (frz > 0) headline += " 其中有地方是冻雨：近地面低于 0°C，中层仍偏暖。";
-    else if (snow > 0) headline += " 冷的地方下落的是雪。";
+    let headline = mean < 0.4
+      ? "眼下大部分地方水汽或上升不够，几乎没有雨。"
+      : "雨落在水汽和上升叠在一起的地方。";
+    if (field.life < 0.45 && field.t > 12) headline = "水汽被雨水用掉一截，这一阵雨会弱下去。";
+    if (frz > 0) headline += " 有的地方近地面低于 0°C、中层仍偏暖，是冻雨。";
+    else if (snow > 0) headline += " 冷的地方落下来的是雪。";
     const detail = "抽样城市平均 " + mean.toFixed(1) + " 毫米/小时，最大在" + max.name + "，约 " + Math.max(0, max.mm).toFixed(1) + " 毫米/小时。";
-    return { headline: headline, detail: detail, mean: mean, max: max, frontLat: field.coldEdge, troughLon: field.troughLon, sthWest: field.sthWest, sthLat: field.sthLat, meiyuLat: field.coldEdge };
+    return { headline: headline, detail: detail, mean: mean, max: max };
   }
 
   function clockLabel(params, tHours) {
@@ -976,24 +1018,26 @@
     return d.month + "月" + d.day + "日 " + pad(d.hour) + ":00";
   }
 
+  const DEFAULT_PARAMS = { _n: 1, month: 6, day: 1, startHour: 0 };
+
   return {
-    PRESETS: PRESETS,
-    CONTROLS: CONTROLS,
+    PRESETS: {},
+    CONTROLS: [],
     DEFAULT_PARAMS: DEFAULT_PARAMS,
     SEASON_HOURS: SEASON_HOURS,
     STEP_H: STEP_H,
     watch: watch,
     regionTotals: regionTotals,
-    wind550At: wind550At,
     dateOf: dateOf,
     PART_LABELS: PART_LABELS,
     STOPS: STOPS,
     TOPO: TOPO,
-    normalize: normalize,
+    normalize: function (p) { return Object.assign({ _n: 1, month: 6, day: 1, startHour: 0 }, p || {}); },
     prepare: prepare,
     rain: rain,
     gridOut: function () { return GRID_OUT; },
     windAt: windAt,
+    upperWindAt: upperWindAt,
     color: color,
     category: category,
     typeLabel: typeLabel,
@@ -1004,7 +1048,7 @@
     clockLabel: clockLabel,
     seasonName: seasonName,
     dominantLabel: dominantLabel,
-    physicsOf: physicsOf,
+    physicsOf: function (p) { return Object.assign({}, p || {}); },
     isSea: isSea,
     climTemp: climTemp
   };
