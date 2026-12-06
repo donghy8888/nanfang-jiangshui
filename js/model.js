@@ -88,7 +88,7 @@
   const SOR_W = 1.62;
   const PVA_REF = 8e-10;
   const SYN_K = 28;
-  const ORO_K = 1.5;
+  const ORO_K = 6;
 
   function clamp(x, a, b) { return Math.max(a, Math.min(b, x)); }
   function smoothstep(edge0, edge1, x) {
@@ -100,6 +100,7 @@
   function latOf(j) { return LAT0 + j * DLAT; }
 
   function isSea(lon, lat) {
+    if (lat > 18.1 && lat < 20.3 && lon > 108.6 && lon < 111.3) return false;
     if (lat < 21.2 && lon > 109.2 && lon < 122.5) return true;
     if (lat < 17.6 && lon > 108) return true;
     if (lat < 21.2 && lon > 105.5 && lon < 109.6 && lat > 18.2) return true;
@@ -155,7 +156,7 @@
 
   function pile(x) {
     const a = Math.max(0, x);
-    return a * a * a / (a * a + 0.45);
+    return a / (0.8 + 0.42 * a);
   }
 
   function compress(total) {
@@ -552,21 +553,25 @@
     const zN = zeta[k + NI] || zeta[k];
     const zS = zeta[k - NI] || zeta[k];
     const pva = -(u1w[k] * (zE - zW) / (2 * DX) + v1w[k] * (zN - zS) / (2 * DY));
+    const zNb = (zE + zW + zN + zS) * 0.25;
+    const zCore = Math.max(0, zeta[k] - Math.max(0, zNb));
     const up = -(u1w[k] * gradX[k] + v1w[k] * gradY[k]);
     const oro = Math.max(0, up) * 70000;
     const q = clamp(moist[k], 0, 1.2);
-    const qPow = Math.pow(q, 1.7);
+    const qPow = Math.pow(q, 1.8);
     const lat = latOf(j);
     const Ts = climTemp(lat, month || 7, sea[k] ? true : false);
     const Tu = tAloft(lat, month || 7);
     const warmCol = smoothstep(8, 18, Ts - Tu) * smoothstep(15, 26, Ts);
     const day = afternoon(hour || 0);
-    const vort = Math.max(0, zeta[k]) / 1.15e-5;
-    const lift = Math.max(0, pva) / PVA_REF + oro * 0.55 + vort;
-    const syn = qPow * pile(Math.max(0, pva) / PVA_REF) * SYN_K;
+    const core = zCore / 8e-6;
+    const pvaN = Math.max(0, pva) / PVA_REF;
+    const lift = pvaN * 0.7 + oro * 0.45 + core;
+    const syn = qPow * pile(pvaN) * SYN_K;
     const hill = qPow * pile(oro) * ORO_K;
-    const juicy = smoothstep(0.62, 0.92, q) * smoothstep(1.15, 2.1, lift);
-    const buoy = warmCol * (0.25 + 0.75 * day) * qPow * pile(lift) * 24 + warmCol * day * juicy * 22;
+    let buoy = warmCol * (0.15 + 0.85 * day) * qPow * pile(lift) * 22;
+    const peaked = zeta[k] > 1.5e-6 && zeta[k] >= zE && zeta[k] >= zW && zeta[k] >= zN && zeta[k] >= zS;
+    if (peaked && q > 0.55 && warmCol > 0.5 && day > 0.4) buoy += 24;
     const total = compress(Math.max(0, syn + hill + buoy));
     return { syn: syn + buoy, oro: hill, total: total };
   }
@@ -586,15 +591,14 @@
         const lon = lonOf(i);
         if (sea[k]) {
           const sst = climTemp(lat, month, true);
-          const qsat = 0.55 + 0.5 * smoothstep(18, 29, sst);
+          const qsat = 0.4 + 0.38 * smoothstep(18, 29, sst);
           qq += (qsat - qq) * (DT / (26 * 3600));
         } else {
           const qland = 0.04 + 0.5 * smoothstep(50, 27, lat);
           qq += (qland - qq) * (DT / (70 * 3600));
         }
         const rr = rainAtCell(i, j, moist, month, hour);
-        qq *= Math.exp(-rr.total * (DT / 3600) / 32);
-        if (i < 2 && v > 0.4) qq = Math.max(qq, 0.55 + 0.3 * smoothstep(18, 28, climTemp(lat, month, true)));
+        qq *= Math.exp(-rr.total * (DT / 3600) / 14);
         moistWork[k] = clamp(qq, 0, 1.15);
       }
     }
@@ -645,7 +649,7 @@
         }
       }
     }
-    const moistScale = 0.9 + 0.2 * rnd();
+    const moistScale = 0.96 + 0.08 * rnd();
     for (let j = 0; j < NJ; j++) {
       const lat = latOf(j);
       for (let i = 0; i < NI; i++) {
